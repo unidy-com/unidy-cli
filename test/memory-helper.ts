@@ -9,6 +9,8 @@ export interface Computer {
   approvals: boolean;
   elevated: boolean;
   serviceAccount: boolean;
+  // The chip is there, and will not make the key: the key is made in software.
+  chipRefuses?: boolean;
 }
 
 export const MAC: Computer = { platform: 'darwin', keychain: true, hardwareKeys: true, approvals: true, elevated: false, serviceAccount: false };
@@ -38,7 +40,7 @@ export class MemoryComputer {
         if (name !== '' && prefix !== undefined && !name.startsWith(prefix)) throw new HelperError('bad_request');
         switch (op) {
           case 'hello':
-            return { protocol: 1, presence: false, ...this.computer };
+            return { protocol: 1, presence: false, ...this.computer, chipRefuses: undefined };
           case 'restrict':
             prefix = String(params.prefix);
             return {};
@@ -58,7 +60,7 @@ export class MemoryComputer {
             if (this.keys.has(name)) throw new HelperError('exists');
             const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
             this.keys.set(name, privateKey);
-            return { ...jwkOf(privateKey), hardware: this.computer.hardwareKeys };
+            return { ...jwkOf(privateKey), hardware: this.computer.hardwareKeys && this.computer.chipRefuses !== true };
           }
           case 'key.sign': {
             const key = this.keys.get(name);

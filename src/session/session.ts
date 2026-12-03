@@ -11,6 +11,11 @@ import { forget, load, save, type Kept } from './store.ts';
 // An access token this close to its end is renewed first.
 const MARGIN_MS = 30_000;
 
+// One unidy at a time changes the kept sign-in: a renewal, a new sign-in, a sign-out.
+export function exclusively<T>(stateDir: string, profile: Profile, clock: Clock, run: () => Promise<T>): Promise<T> {
+  return withLock(join(stateDir, `${profile.prefix}renew.lock`), clock.sleep, clock.now, run);
+}
+
 export function loginCommand(profile: Profile): string {
   return profile.prefix === '' ? 'unidy login' : 'unidy mcp login';
 }
@@ -62,7 +67,7 @@ export class Session {
   // One unidy at a time: a refresh token works once, and Unidy ends a session whose used token
   // comes back.
   private renew(used: string): Promise<Kept> {
-    return withLock(join(this.stateDir, `${this.profile.prefix}renew.lock`), this.clock.sleep, this.clock.now, async () => {
+    return exclusively(this.stateDir, this.profile, this.clock, async () => {
       const kept = await load(this.helper, this.profile);
       if (kept === undefined) throw new CommandError(text('session.none', { command: loginCommand(this.profile) }));
       // Another unidy renewed it meanwhile.

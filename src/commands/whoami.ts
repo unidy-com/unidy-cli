@@ -1,5 +1,5 @@
 import { plain } from '../plain.ts';
-import type { Profile } from '../session/profile.ts';
+import { ADDRESS, type Profile } from '../session/profile.ts';
 import { Session } from '../session/session.ts';
 import { text } from '../text.ts';
 import { CommandError, type Context, type Result } from '../types.ts';
@@ -15,7 +15,7 @@ export interface Identity {
 // Whose Unidy this computer is signed in to, as Unidy says it.
 export async function identity(ctx: Context, profile: Profile): Promise<Identity> {
   const { helper } = await ctx.helper();
-  const response = await new Session(helper, ctx.http, ctx.clock, profile, ctx.stateDir).request('GET', '/cli/session');
+  const response = await new Session(helper, ctx.http, ctx.clock, profile, ctx.stateDir).request('GET', ADDRESS.session);
   const a = response.ok ? ((await response.json().catch(() => undefined)) as Record<string, unknown> | undefined) : undefined;
   if (a === undefined || typeof a.unidy_id !== 'string' || typeof a.name !== 'string') throw new CommandError(text('session.unreachable'));
   return { name: plain(a.name), unidyId: plain(a.unidy_id, 64), computer: plain(a.computer, 64), hardwareKey: a.key === 'hardware' };

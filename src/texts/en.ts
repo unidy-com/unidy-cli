@@ -76,7 +76,7 @@ export const en = {
   'login.noKeychain':
     "unidy keeps your sign-in in your computer's keychain, never in a file. Unlock your keychain, or on Linux start your keyring (GNOME Keyring, KWallet), then run the command again.",
   'login.softwareAsk':
-    'This computer keeps the key that guards your sign-in in your keyring, in software: programs you run here can read it, so this sign-in ends sooner than one on a Mac or on Windows. To sign in this way, type yes: ',
+    'This computer keeps the key that guards your sign-in in software, where a program you run could copy it. To protect your data on a computer that cannot lock the key away, this sign-in ends sooner and opens no passwords or codes. To sign in with a software key, type yes: ',
   'login.softwareNeedsTerminal': 'Run this in a terminal, where you can answer its question about the key on this computer.',
   'login.softwareDeclined': 'Nothing was kept on this computer. Run the command again when you want to sign in.',
   'login.open': 'Open {uri} in your browser and sign in with your second step.',

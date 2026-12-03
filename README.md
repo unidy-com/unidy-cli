@@ -60,8 +60,9 @@ work; the other commands come in the next versions and say so when run.
 - **Your session stays in your computer's keychain** (the Mac's Keychain, Windows' Credential
   Manager, Linux's Secret Service), never in a file, and is bound to a key that never leaves the
   computer: in the Secure Enclave on a Mac and in the TPM on Windows. Without a keychain, `unidy`
-  does not sign in. On Linux the key is kept in software, in your keyring: `unidy login` says so
-  and asks for your yes, and that sign-in lasts 30 days.
+  does not sign in. Where the computer has no security chip to lock the key away (Linux, and a
+  Windows PC without a TPM 2.0), the key is kept in software: `unidy login` says so and asks for
+  your yes, that sign-in lasts 30 days, and it opens no passwords or codes.
 - **Every request proves it comes from your computer**: it carries a short proof signed by that
   key for that one request (DPoP, RFC 9449), so a token copied from anywhere is useless alone.
   `unidy` accepts only tokens bound to the key. `unidy logout` ends the session at Unidy, then
@@ -72,7 +73,7 @@ work; the other commands come in the next versions and say so when run.
   (Touch ID, Windows Hello or your password) and go to the clipboard, kept out of clipboard
   history and off your other devices, and cleared after a few seconds. `--print` shows one on the
   screen instead; when the output goes to a file or another program, `--print` also needs
-  `--to-pipe`. On Linux they stay in the Unidy app.
+  `--to-pipe`. On Linux, and on a Windows PC without a TPM, they stay in the Unidy app.
 - **No secret is ever an argument or an environment variable**, so none is in your shell's
   history or the list of processes. A name you type is, though: `unidy password get github` puts
   "github" in your history. Run `unidy password get` alone to pick the password from a list.
@@ -101,7 +102,7 @@ as with any command line tool (gh, gcloud). What it cannot do:
 The helper signs; it never exports the key. On Linux, and on a Windows PC without a TPM, the key
 is software, kept by the system for your user: it guards the session from copies of files,
 backups and logs, and a program running as you can read it. Signed-in devices shows it as a
-software key. On Linux `unidy login` asks first, and that sign-in is shorter.
+software key. There `unidy login` asks first, and that sign-in is shorter.
 
 ## AI agents on your computer
 
@@ -163,7 +164,8 @@ proof as Unidy does, and a computer in memory with real P-256 keys (`test/memory
 What `unidy` asks of id.unidy.com: `POST /oauth2/device/auth` (RFC 8628, as the public client
 `unidy-cli`, or `unidy-cli-agent` for `unidy mcp`, with the computer's name, its platform, whether
 its key is in hardware and, on a Mac, the approval key's public half), `POST /oauth2/token`,
-`POST /oauth2/revoke` (RFC 7009) and `GET /cli/session`.
+`POST /cli/token` to renew, `POST /oauth2/revoke` (RFC 7009) and `GET /cli/session`; each is named
+once, in `src/session/profile.ts`.
 
 Rules the tests hold:
 

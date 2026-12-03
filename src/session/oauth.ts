@@ -1,7 +1,7 @@
 import type { Helper } from '../helper/helper.ts';
 import type { Http } from '../http.ts';
 import { proof, type Jwk } from './dpop.ts';
-import { ISSUER, type Profile } from './profile.ts';
+import { ADDRESS, ISSUER, type Profile } from './profile.ts';
 
 const TIMEOUT_MS = 20_000;
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -69,7 +69,7 @@ export class OAuth {
   ) {}
 
   async start(signer: Signer, computer: Computer): Promise<Started> {
-    const a = await this.post(signer, '/oauth2/device/auth', {
+    const a = await this.post(signer, ADDRESS.deviceAuthorization, {
       client_id: this.profile.clientId,
       scope: this.profile.scopes.join(' '),
       device_name: computer.name,
@@ -106,7 +106,7 @@ export class OAuth {
       await this.clock.sleep(interval * 1000);
       if (this.clock.now() >= endsAt) throw new OAuthError('expired_token', 400);
       try {
-        return tokens(await this.post(signer, '/oauth2/token', { grant_type: DEVICE_GRANT, device_code: started.deviceCode, client_id: this.profile.clientId }));
+        return tokens(await this.post(signer, ADDRESS.deviceToken, { grant_type: DEVICE_GRANT, device_code: started.deviceCode, client_id: this.profile.clientId }));
       } catch (error) {
         if (error instanceof OAuthError && error.error === 'authorization_pending') continue;
         if (error instanceof Malformed) throw error;
@@ -120,12 +120,12 @@ export class OAuth {
   }
 
   async refresh(signer: Signer, refreshToken: string): Promise<Tokens> {
-    return tokens(await this.post(signer, '/oauth2/token', { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: this.profile.clientId }));
+    return tokens(await this.post(signer, ADDRESS.renewal, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: this.profile.clientId }));
   }
 
   // Ends the session at Unidy (RFC 7009), which ends the device and its tokens.
   async revoke(signer: Signer, refreshToken: string): Promise<void> {
-    await this.post(signer, '/oauth2/revoke', { token: refreshToken, token_type_hint: 'refresh_token', client_id: this.profile.clientId });
+    await this.post(signer, ADDRESS.revocation, { token: refreshToken, token_type_hint: 'refresh_token', client_id: this.profile.clientId });
   }
 
   // A request Unidy's API answers only with the token and a proof made for this very request.
@@ -141,7 +141,7 @@ export class OAuth {
     const answer = await json(response);
     if (!response.ok) throw new OAuthError(typeof answer?.error === 'string' ? answer.error : 'server_error', response.status);
     if (answer === undefined) {
-      if (path === '/oauth2/revoke') return {};
+      if (path === ADDRESS.revocation) return {};
       throw new Unreachable();
     }
     return answer;

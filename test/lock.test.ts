@@ -38,7 +38,7 @@ describe('the renewal lock', () => {
   it('takes over a lock left by a run that died', async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'unidy-lock-')), 'renew.lock');
     mkdirSync(path);
-    const longAgo = new Date(Date.now() - 60_000);
+    const longAgo = new Date(Date.now() - 10 * 60_000);
     utimesSync(path, longAgo, longAgo);
     expect(await withLock(path, sleep, Date.now, async () => 'ran')).toBe('ran');
     expect(existsSync(path)).toBe(false);

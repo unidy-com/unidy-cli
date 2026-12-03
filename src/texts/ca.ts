@@ -76,7 +76,7 @@ export const ca: Catalog = {
   'login.noKeychain':
     'unidy desa la teva sessió al clauer del teu ordinador, mai en un fitxer. Desbloqueja el teu clauer o, a Linux, inicia el teu anell de claus (GNOME Keyring, KWallet) i executa l’ordre una altra vegada.',
   'login.softwareAsk':
-    'Aquest ordinador desa la clau que protegeix la teva sessió al teu anell de claus, per programari: els programes que executes aquí la poden llegir, i per això aquesta sessió dura menys que en un Mac o a Windows. Per iniciar la sessió així, escriu sí: ',
+    'Aquest ordinador desa la clau que protegeix la teva sessió per programari, on un programa que executis la podria copiar. Per protegir les teves dades en un ordinador sense xip de seguretat on desar la clau, aquesta sessió dura menys i no obre contrasenyes ni codis. Per iniciar la sessió amb una clau per programari, escriu sí: ',
   'login.softwareNeedsTerminal': 'Executa-ho en un terminal, on puguis respondre la seva pregunta sobre la clau d’aquest ordinador.',
   'login.softwareDeclined': 'No s’ha desat res en aquest ordinador. Executa l’ordre una altra vegada quan vulguis iniciar la sessió.',
   'login.open': 'Obre {uri} al teu navegador i inicia la sessió amb el teu segon pas.',

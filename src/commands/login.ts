@@ -2,16 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { plain } from '../plain.ts';
 import { Malformed, OAuth, OAuthError, Unreachable, type Tokens } from '../session/oauth.ts';
 import type { Profile } from '../session/profile.ts';
-import { signer } from '../session/session.ts';
-import { load, save, type Kept } from '../session/store.ts';
+import { exclusively, signer } from '../session/session.ts';
+import { approvalName, load, save, type Kept } from '../session/store.ts';
 import { text } from '../text.ts';
 import { CommandError, type Context, type Result } from '../types.ts';
 import { identity } from './whoami.ts';
-
-// The approval key's name within a sign-in's names.
-export function approvalName(profile: Profile): string {
-  return `${profile.prefix}approval`;
-}
 
 // Signs in with the device flow (RFC 8628): the terminal shows a code, and the person types it on
 // id.unidy.com after signing in there with their second step. The link never carries the code.
@@ -22,9 +17,11 @@ export function login(profile: Profile): (ctx: Context) => Promise<Result> {
     const { helper, hello } = await ctx.helper();
     if (profile.prefix !== '') await helper.restrict(profile.prefix);
     if (!hello.keychain) throw new CommandError(text('login.noKeychain'));
-    // Linux keeps the key in software, in the keyring: the person says yes to that first, before
-    // anything is made.
-    if (hello.platform === 'linux' && !hello.hardwareKeys) await agreeToSoftwareKey(ctx);
+    // A computer with no chip to lock the key away (Linux, a Windows PC without a TPM) keeps it in
+    // software, where a program running as the person could copy it: the person says yes to that
+    // first, before anything is made. (A Mac's is open only to unidy's signed helper.)
+    const asksFirst = hello.platform !== 'darwin' && !hello.hardwareKeys;
+    if (asksFirst) await agreeToSoftwareKey(ctx);
 
     const oauth = new OAuth(ctx.http, ctx.clock, profile);
     const keyName = `${profile.prefix}key.${randomBytes(6).toString('hex')}`;
@@ -32,6 +29,8 @@ export function login(profile: Profile): (ctx: Context) => Promise<Result> {
     const mine = signer(helper, { key: keyName, jwk: key.jwk });
     let tokens: Tokens;
     try {
+      // A chip that would not make the key leaves a software key too: the same yes.
+      if (hello.platform !== 'darwin' && !key.hardware && !asksFirst) await agreeToSoftwareKey(ctx);
       const approvalKey = hello.approvals ? (await helper.approvalKey(approvalName(profile))).jwk : undefined;
       const started = await oauth.start(mine, {
         name: plain(ctx.computerName, 64),
@@ -52,6 +51,8 @@ export function login(profile: Profile): (ctx: Context) => Promise<Result> {
       tokens = await oauth.wait(mine, started);
     } catch (error) {
       await helper.deleteKey(keyName);
+      // With no sign-in kept, nothing of this one stays: its approval key goes too.
+      if ((await load(helper, profile)) === undefined) await helper.deleteApprovalKey(approvalName(profile));
       if (error instanceof Unreachable) throw new CommandError(text('login.unreachable'));
       if (error instanceof OAuthError && error.error === 'access_denied') throw new CommandError(text('login.denied'));
       if (error instanceof OAuthError && error.error === 'expired_token') throw new CommandError(text('login.expired'));
@@ -59,7 +60,6 @@ export function login(profile: Profile): (ctx: Context) => Promise<Result> {
       throw error;
     }
 
-    const previous = await load(helper, profile);
     const kept: Kept = {
       key: keyName,
       jwk: key.jwk,
@@ -68,12 +68,16 @@ export function login(profile: Profile): (ctx: Context) => Promise<Result> {
       accessToken: tokens.accessToken,
       accessExpiresAtMs: ctx.clock.now() + tokens.expiresInSeconds * 1000,
     };
-    await save(helper, profile, kept);
-    // Signing in again renews it: the earlier session is ended, and its key removed.
-    if (previous !== undefined) {
-      await oauth.revoke(signer(helper, previous), previous.refreshToken).catch(() => undefined);
-      await helper.deleteKey(previous.key);
-    }
+    // Signing in again renews it: the earlier session is ended, and its key removed. No other
+    // unidy renews or signs out meanwhile.
+    await exclusively(ctx.stateDir, profile, ctx.clock, async () => {
+      const previous = await load(helper, profile);
+      await save(helper, profile, kept);
+      if (previous !== undefined) {
+        await oauth.revoke(signer(helper, previous), previous.refreshToken).catch(() => undefined);
+        await helper.deleteKey(previous.key);
+      }
+    });
 
     const who = await identity(ctx, profile).catch(() => undefined);
     const agents = profile.prefix !== '';

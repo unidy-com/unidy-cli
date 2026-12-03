@@ -117,7 +117,10 @@ export class FakeIdentity {
       return this.issue(grant);
     }
 
-    if (method === 'POST' && url.pathname === '/oauth2/token' && form.grant_type === 'refresh_token') {
+    if (method === 'POST' && url.pathname === '/oauth2/token' && form.grant_type === 'refresh_token') return json(400, { error: 'unsupported_grant_type' });
+
+    // Core renews: it is core that checks the proof by the computer's key.
+    if (method === 'POST' && url.pathname === '/cli/token' && form.grant_type === 'refresh_token') {
       if (this.refreshFails !== undefined) return json(this.refreshFails.status, { error: this.refreshFails.error });
       const grant = this.grants.find((g) => g.refreshTokens.includes(String(form.refresh_token)));
       if (grant === undefined || grant.ended || grant.jkt !== jkt) return json(400, { error: 'invalid_grant' });

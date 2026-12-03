@@ -37,7 +37,7 @@ function world(computer: Computer = MAC, options: Options = {}) {
     meanwhile.push(() => id.allow());
     return unidy(argv, more);
   };
-  return { id, mac, unidy, signIn, meanwhile, waits, pass: (ms: number) => (nowMs += ms) };
+  return { id, mac, stateDir, unidy, signIn, meanwhile, waits, pass: (ms: number) => (nowMs += ms) };
 }
 
 describe('unidy login (L1, L2, L4)', () => {
@@ -103,7 +103,15 @@ describe('unidy login (L1, L2, L4)', () => {
     for (const w of [denied, expired, down]) {
       expect(w.mac.items.size).toBe(0);
       expect(w.mac.keys.size).toBe(0);
+      expect(w.mac.approvalKeys.size).toBe(0);
     }
+    // A sign-in that fails beside one that is kept leaves that one, and its approval key, alone.
+    const kept = world();
+    await kept.signIn();
+    kept.meanwhile.push(() => kept.id.deny());
+    await kept.unidy(['login']);
+    expect([kept.mac.items.size, kept.mac.keys.size, kept.mac.approvalKeys.size]).toEqual([1, 1, 1]);
+    expect((await kept.unidy(['whoami'])).exit).toBe(EXIT_OK);
   });
 
   it('shows only a code and a link that are what they must be', async () => {
@@ -177,37 +185,59 @@ describe('where the sign-in is kept (T1, T2)', () => {
     expect(w.id.seen.every((s) => s.proof.nonce === 'n-1')).toBe(true);
   });
 
-  it('asks for a yes before keeping a software key on Linux, before anything is made', async () => {
-    const question = 'This computer keeps the key that guards your sign-in in your keyring, in software';
-    const yes = world(LINUX);
-    const said = await yes.signIn(['login'], { answers: ['Yes'] });
-    expect(said.err[0]).toContain(question);
-    expect(said.exit).toBe(EXIT_OK);
-    expect(yes.id.seen[0]?.form.key_hardware).toBe('false');
+  it('asks for a yes before keeping a software key, on Linux and on a Windows PC without a chip, before anything is made', async () => {
+    const question = 'This computer keeps the key that guards your sign-in in software, where a program you run could copy it.';
+    const noTpm = { ...WINDOWS, hardwareKeys: false };
+    for (const computer of [LINUX, noTpm]) {
+      const yes = world(computer);
+      const said = await yes.signIn(['login'], { answers: ['Yes'] });
+      expect(said.err[0], computer.platform).toContain(question);
+      expect(said.err[0]).toContain('this sign-in ends sooner and opens no passwords or codes');
+      expect(said.exit).toBe(EXIT_OK);
+      expect(yes.id.seen[0]?.form.key_hardware).toBe('false');
+      expect((await yes.unidy(['whoami'])).out[1]).toBe('Signed-in devices lists this computer as “ana-laptop”, with a software key.');
 
-    for (const answer of ['y', '', 'no', 'yes please']) {
-      const no = world(LINUX);
-      const refused = await no.unidy(['login'], { answers: [answer] });
-      expect(refused.err.slice(1), answer).toEqual(['Nothing was kept on this computer. Run the command again when you want to sign in.']);
-      expect(no.id.seen).toEqual([]);
-      expect(no.mac.asked).toEqual(['hello']);
+      for (const answer of ['y', '', 'no', 'yes please']) {
+        const no = world(computer);
+        const refused = await no.unidy(['login'], { answers: [answer] });
+        expect(refused.err.slice(1), answer).toEqual(['Nothing was kept on this computer. Run the command again when you want to sign in.']);
+        expect(no.id.seen).toEqual([]);
+        expect(no.mac.asked).toEqual(['hello']);
+      }
+
+      const script = world(computer);
+      expect((await script.unidy(['login'])).err).toEqual(['Run this in a terminal, where you can answer its question about the key on this computer.']);
+      expect(script.mac.keys.size).toBe(0);
     }
+  });
 
-    const script = world(LINUX);
-    expect((await script.unidy(['login'])).err).toEqual(['Run this in a terminal, where you can answer its question about the key on this computer.']);
-    expect(script.mac.keys.size).toBe(0);
+  it('asks the same when the chip is there and will not make the key', async () => {
+    const refuses = { ...WINDOWS, chipRefuses: true };
+    const no = world(refuses);
+    const declined = await no.unidy(['login'], { answers: ['no'] });
+    expect(declined.err[0]).toContain('To sign in with a software key, type yes: ');
+    expect(no.id.seen).toEqual([]);
+    expect(no.mac.keys.size).toBe(0);
+    const yes = world(refuses);
+    expect((await yes.signIn(['login'], { answers: ['yes'] })).exit).toBe(EXIT_OK);
+    expect(yes.id.seen[0]?.form.key_hardware).toBe('false');
+  });
 
-    const tpm = world(WINDOWS);
-    expect((await tpm.signIn()).out[0]).toContain('Open https://id.unidy.com/device');
-    const oldMac = world({ ...MAC, hardwareKeys: false });
-    expect((await oldMac.signIn()).out[0]).toContain('Open https://id.unidy.com/device');
+  it('asks nothing where a chip keeps the key, nor on a Mac, whose key only unidy\'s helper opens', async () => {
+    for (const computer of [WINDOWS, MAC, { ...MAC, hardwareKeys: false }]) {
+      const w = world(computer);
+      const { err, out, exit } = await w.signIn();
+      expect(err).toEqual([]);
+      expect(out[0]).toContain('Open https://id.unidy.com/device');
+      expect(exit).toBe(EXIT_OK);
+    }
   });
 
   it('takes the yes in the language it asked in, with or without its accent', async () => {
     for (const answer of ['sí', 'si', 'SÍ']) {
       const w = world(LINUX);
       const { err, exit } = await w.signIn(['login'], { answers: [answer], locale: 'es-ES' });
-      expect(err[0]).toContain('escribe sí: ');
+      expect(err[0]).toContain('Para iniciar sesión con una clave por software, escribe sí: ');
       expect(exit, answer).toBe(EXIT_OK);
     }
     const w = world(LINUX);
@@ -270,6 +300,7 @@ describe('using the sign-in (T3, T4, T6)', () => {
     w.pass(11 * 60_000);
     expect((await w.unidy(['whoami'])).exit).toBe(EXIT_OK);
     const refreshes = w.id.seen.filter((s) => s.form.grant_type === 'refresh_token').map((s) => s.form.refresh_token);
+    expect(w.id.seen.filter((s) => s.form.grant_type === 'refresh_token').map((s) => s.path)).toEqual(['/cli/token', '/cli/token']);
     expect(refreshes).toEqual(w.id.grants[0]?.refreshTokens.slice(0, 2));
     expect((w.mac.kept() as { refreshToken: string }).refreshToken).toBe(w.id.grants[0]?.refreshTokens.at(-1));
   });
@@ -293,8 +324,7 @@ describe('using the sign-in (T3, T4, T6)', () => {
       const { exit, err } = await w.unidy(['whoami']);
       expect(exit).toBe(EXIT_FAILED);
       expect(err).toEqual(['Your sign-in on this computer ended. Sign in again with `unidy login`.']);
-      expect(w.mac.items.size).toBe(0);
-      expect(w.mac.keys.size).toBe(0);
+      expect([w.mac.items.size, w.mac.keys.size, w.mac.approvalKeys.size]).toEqual([0, 0, 0]);
     }
   });
 
@@ -349,6 +379,45 @@ describe('unidy logout (T5)', () => {
     expect(w.id.grants[0]?.ended).toBe(true);
     expect([w.mac.items.size, w.mac.keys.size, w.mac.approvalKeys.size]).toEqual([0, 0, 0]);
     expect((await w.unidy(['logout'])).out).toEqual(['No sign-in is kept on this computer.']);
+  });
+
+  it('waits for a renewal under way, so nothing is saved back after it', async () => {
+    const w = world();
+    await w.signIn();
+    w.pass(11 * 60_000);
+    // Another unidy is renewing: it holds the lock until its answer comes.
+    const { mkdirSync, rmdirSync } = await import('node:fs');
+    const lock = join(w.stateDir, 'renew.lock');
+    mkdirSync(lock);
+    let renewing = true;
+    w.meanwhile.push(
+      () => expect(w.id.grants[0]?.ended).toBe(false),
+      () => {
+        renewing = false;
+        rmdirSync(lock);
+      },
+    );
+    const { exit } = await w.unidy(['logout']);
+    expect(renewing).toBe(false);
+    expect(exit).toBe(EXIT_OK);
+    expect(w.id.grants[0]?.ended).toBe(true);
+    expect([w.mac.items.size, w.mac.keys.size, w.mac.approvalKeys.size]).toEqual([0, 0, 0]);
+
+    // The same for a new sign-in: it saves only once the lock is free.
+    const again = world();
+    await again.signIn();
+    const held = join(again.stateDir, 'renew.lock');
+    again.meanwhile.push(
+      () => {
+        again.id.allow();
+        mkdirSync(held);
+      },
+      () => expect(again.id.grants).toHaveLength(2),
+      () => rmdirSync(held),
+    );
+    expect((await again.unidy(['login'])).exit).toBe(EXIT_OK);
+    expect(again.id.grants.map((g) => g.ended)).toEqual([true, false]);
+    expect((await again.unidy(['whoami'])).exit).toBe(EXIT_OK);
   });
 
   it('says so when only this computer forgot it', async () => {

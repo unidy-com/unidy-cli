@@ -15,6 +15,11 @@ export interface Kept {
   accessExpiresAtMs?: number;
 }
 
+// The approval key's name within a sign-in's names.
+export function approvalName(profile: Profile): string {
+  return `${profile.prefix}approval`;
+}
+
 export function itemName(profile: Profile): string {
   return `${profile.prefix}session`;
 }
@@ -45,8 +50,9 @@ export async function save(helper: Helper, profile: Profile, kept: Kept): Promis
   }
 }
 
-// Removes the sign-in and its key from this computer.
+// Removes the sign-in, its key and its approval key from this computer: nothing of it stays.
 export async function forget(helper: Helper, profile: Profile, kept: Kept | undefined): Promise<void> {
   await helper.deleteItem(itemName(profile));
   if (kept !== undefined) await helper.deleteKey(kept.key);
+  await helper.deleteApprovalKey(approvalName(profile));
 }

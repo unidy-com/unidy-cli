@@ -76,7 +76,7 @@ export const es: Catalog = {
   'login.noKeychain':
     'unidy guarda tu sesión en el llavero de tu ordenador, nunca en un archivo. Desbloquea tu llavero o, en Linux, inicia tu anillo de claves (GNOME Keyring, KWallet) y ejecuta el comando otra vez.',
   'login.softwareAsk':
-    'Este ordenador guarda la clave que protege tu sesión en tu anillo de claves, por software: los programas que ejecutas aquí pueden leerla, así que esta sesión dura menos que en un Mac o en Windows. Para iniciar sesión así, escribe sí: ',
+    'Este ordenador guarda la clave que protege tu sesión por software, donde un programa que ejecutes podría copiarla. Para proteger tus datos en un ordenador sin chip de seguridad donde guardar la clave, esta sesión dura menos y no abre contraseñas ni códigos. Para iniciar sesión con una clave por software, escribe sí: ',
   'login.softwareNeedsTerminal': 'Ejecútalo en un terminal, donde puedas responder a su pregunta sobre la clave de este ordenador.',
   'login.softwareDeclined': 'No se ha guardado nada en este ordenador. Ejecuta el comando otra vez cuando quieras iniciar sesión.',
   'login.open': 'Abre {uri} en tu navegador e inicia sesión con tu segundo paso.',

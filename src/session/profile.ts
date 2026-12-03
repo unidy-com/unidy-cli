@@ -2,6 +2,16 @@
 // agents', which is apart and narrower (README, "AI agents on your computer").
 export const ISSUER = 'https://id.unidy.com';
 
+// Every address unidy asks there for its sign-in, each in one place. Hydra serves the device flow;
+// core renews, since it is core that checks the proof by the computer's key.
+export const ADDRESS = {
+  deviceAuthorization: '/oauth2/device/auth',
+  deviceToken: '/oauth2/token',
+  renewal: '/cli/token',
+  revocation: '/oauth2/revoke',
+  session: '/cli/session',
+} as const;
+
 export interface Profile {
   // The OAuth client: public, with the device code and refresh token grants only.
   clientId: string;
