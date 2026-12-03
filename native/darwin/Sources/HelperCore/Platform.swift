@@ -80,24 +80,6 @@ public struct LocalPresence: Presence {
   public init() {}
 
   public var available: Bool { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }
-
-  public func confirm(reason: String) throws(HelperError) {
-    let outcome = Outcome()
-    let done = DispatchSemaphore(value: 0)
-    LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, error in
-      outcome.set(ok ? nil : presenceError(error ?? LAError(.authenticationFailed)))
-      done.signal()
-    }
-    done.wait()
-    if let error = outcome.error { throw error }
-  }
-}
-
-final class Outcome: @unchecked Sendable {
-  private let lock = NSLock()
-  private var value: HelperError?
-  var error: HelperError? { lock.withLock { value } }
-  func set(_ error: HelperError?) { lock.withLock { value = error } }
 }
 
 func context(_ reason: String?) -> LAContext {

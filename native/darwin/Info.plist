@@ -20,5 +20,7 @@
   <string>13.0</string>
   <key>LSUIElement</key>
   <true/>
+  <key>UnidyStatementKeys</key>
+  <array>STATEMENT_KEYS</array>
 </dict>
 </plist>

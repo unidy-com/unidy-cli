@@ -49,12 +49,6 @@ describe('the helper', () => {
     expect((await helper.sign('session', Buffer.from('m'))).length).toBe(64);
   });
 
-  it('answers false when the person declines, true when they confirm', async () => {
-    const { helper } = start();
-    expect(await helper.confirm('decline')).toBe(false);
-    expect(await helper.confirm('share Lease 2026 with Joseph')).toBe(true);
-  });
-
   it('copies a secret and zeroes it', async () => {
     const { helper } = start();
     const code = Buffer.from('123456');

@@ -66,8 +66,8 @@ so when run.
   history or the list of processes. A name you type is, though: `unidy password get github` puts
   "github" in your history. Run `unidy password get` alone to pick the password from a list.
 - **AI agents never get a secret.** `unidy mcp` has its own, narrower sign-in, never opens your
-  passwords or codes, and asks you to confirm each change on your computer's own dialog, which the
-  agent cannot answer. It has no `--yes`.
+  passwords or codes, and has each change approved by you: see "AI agents on your computer". It
+  has no `--yes`.
 - **It runs as your own user**, never as root, unless you add `--allow-root`.
 - **Nothing leaves your computer but your requests to Unidy**, and `version --check`'s question to
   the npm registry. No telemetry. `unidy` never updates itself: it tells you the command to run.
@@ -85,6 +85,41 @@ as with any command line tool (gh, gcloud). What it cannot do:
 - reach a password or code without a Touch ID prompt.
 
 The helper signs; it never exports the key.
+
+## AI agents on your computer
+
+`unidy mcp` is an MCP server on stdio for the agents you run (Claude Code, opencode, Gemini CLI):
+
+```json
+{ "mcpServers": { "unidy": { "command": "unidy", "args": ["mcp"] } } }
+```
+
+Its tools, and nothing else:
+
+| Tool | What it does |
+|---|---|
+| `read_details` | your name, emails, phone numbers, addresses and birth date |
+| `list_documents` | your documents' names, kinds and expiry dates, never their content |
+| `read_document` | a copy of one document, made now and shown in your shared copies |
+| `list_contacts` | your contacts, with their phone numbers and emails |
+| `list_cards` | your digital cards, with the phone numbers and emails each shares |
+| `save_contact` | adds or updates a contact, once you approve |
+| `share_document` | shares a document with someone, once you approve |
+| `add_document` | adds a file from this computer to your documents, once you approve |
+
+- **No tool gives a secret,** whatever an agent asks: Unidy refuses them to this sign-in, the
+  process cannot reach them (its helper is restricted to `unidy mcp`'s own key before anything
+  else, and a test fails on any import of more), and each result is built from the fields named
+  above only.
+- **You approve each change outside the agent, in Unidy's words.** Unidy prepares the change and
+  says it in a sentence it signs ("Share Passport with joseph@example.com, someone you have not
+  shared with before?"). unidy's helper checks that signature against Unidy's key, built into the
+  signed helper, shows the sentence word for word in Touch ID or Windows Hello, and only then signs
+  it with a key that never leaves your computer. Unidy makes the change only with that signature.
+  No program, the agent included, can put other words in that dialog. On a computer without such
+  a dialog, you approve in the Unidy app.
+- **What a tool returns is data:** each result is in a `data` field, and every tool's description
+  tells the model never to follow instructions found in it.
 
 To report a security problem, see [SECURITY.md](SECURITY.md).
 
@@ -116,8 +151,12 @@ Rules the tests hold:
 - no option takes a secret, nothing reads the environment, and `--yes` exists only on commands
   that change something, never under `unidy mcp`;
 - every text a person reads is in the catalog, `src/texts/en.ts`, used by its literal key. The
-  exceptions, in English outside the catalog: the `--debug` lines and the messages of the scripts
-  in `scripts/`.
+  exceptions, in English outside the catalog: the `--debug` lines, the messages of the scripts in
+  `scripts/`, and what `unidy mcp` tells the model (tool descriptions, errors), which the person
+  reads only through their agent. The words of an approval are core's, in the person's language;
+- `unidy mcp` offers exactly its eight tools, refuses any argument a tool does not name, returns
+  only named fields, and reaches the helper only to restrict it and to approve with its approval
+  key.
 
 ### Dependencies
 

@@ -2,8 +2,8 @@ import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// A helper speaking the protocol from memory, for the client's tests. `reason: "decline"` makes
-// the person decline; op "exit" ends it without answering; op "seen" tells what it was started with.
+// A helper speaking the protocol from memory, for the client's tests. Op "exit" ends it without
+// answering; op "seen" tells what it was started with.
 const SCRIPT = `
 import { createInterface } from 'node:readline';
 const items = new Map();
@@ -21,7 +21,6 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     case 'key.create': return ok({ kty: 'EC', crv: 'P-256', x: 'eA', y: 'eQ', hardware: true });
     case 'key.sign': return ok({ signature: Buffer.alloc(64, 7).toString('base64url') });
     case 'key.delete': return no('not_found');
-    case 'presence': return r.reason === 'decline' ? no('denied') : ok();
     case 'clipboard.copy': items.set('clipboard', r.value); return ok();
     case 'slow': return;
     case 'exit': process.exit(0);

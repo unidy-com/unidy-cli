@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { HelperError, openHelper } from '../src/helper/index.ts';
+import { startHelper } from '../src/helper/client.ts';
+import { restrictedHelper } from '../src/mcp/approve.ts';
 import { locateHelper, packageDir, packageName, readPins } from '../src/helper/locate.ts';
 
 // The real helper of this computer, when one is built (npm run helper:dev). It never touches the
@@ -35,6 +37,19 @@ describe.skipIf(!built)('the real helper', () => {
       await expect(helper.publicKey(keyName)).rejects.toEqual(new HelperError('not_found'));
     } finally {
       helper.close();
+    }
+  });
+
+  it("for unidy mcp, reaches only mcp.* names and never the clipboard", async () => {
+    const located = locateHelper(readPins(), name, packageDir(name));
+    if (located.kind !== 'ok') throw new Error('not built');
+    const channel = await restrictedHelper(startHelper(located.executable));
+    try {
+      await expect(channel.call('item.get', { name: 'session' }, 5000)).rejects.toEqual(new HelperError('bad_request'));
+      await expect(channel.call('clipboard.copy', { value: 'eA==', clearAfterSeconds: 5 }, 5000)).rejects.toEqual(new HelperError('bad_request'));
+      await expect(channel.call('restrict', { prefix: 'other.' }, 5000)).rejects.toEqual(new HelperError('bad_request'));
+    } finally {
+      channel.close();
     }
   });
 });

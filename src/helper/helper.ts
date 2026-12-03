@@ -19,7 +19,7 @@ export interface PublicKey {
 const QUICK_MS = 15_000;
 
 // What unidy asks of the computer, through the helper: the keychain, the key that binds the session,
-// the person's own confirmation, and the clipboard. Secrets are Buffers, zeroed once sent.
+// and the clipboard. Secrets are Buffers, zeroed once sent.
 export class Helper {
   constructor(private readonly channel: Channel) {}
 
@@ -70,17 +70,6 @@ export class Helper {
 
   async deleteKey(name: string): Promise<void> {
     await ignoreMissing(this.channel.call('key.delete', { name }, QUICK_MS));
-  }
-
-  // The computer's own check, outside any terminal or agent: true when the person confirmed.
-  async confirm(reason: string): Promise<boolean> {
-    try {
-      await this.channel.call('presence', { reason }, undefined);
-      return true;
-    } catch (error) {
-      if (error instanceof HelperError && error.code === 'denied') return false;
-      throw error;
-    }
   }
 
   async copySecret(value: Buffer, clearAfterSeconds: number): Promise<void> {

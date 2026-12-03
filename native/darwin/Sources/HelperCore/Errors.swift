@@ -3,6 +3,7 @@ public enum HelperError: Error, Equatable {
   case notFound
   case exists
   case denied
+  case untrusted
   case unavailable
   case badRequest(String)
   case failed
@@ -12,6 +13,7 @@ public enum HelperError: Error, Equatable {
     case .notFound: "not_found"
     case .exists: "exists"
     case .denied: "denied"
+    case .untrusted: "untrusted"
     case .unavailable: "unavailable"
     case .badRequest: "bad_request"
     case .failed: "failed"

@@ -25,6 +25,7 @@ Every request has `id` (an integer) and `op`. Every answer has the same `id`, th
 | `not_found` | no such item or key |
 | `exists` | `key.create` on a name that has a key: delete it first |
 | `denied` | the person declined or failed the computer's check |
+| `untrusted` | `approve`: core's signature over the statement does not verify against a pinned key |
 | `unavailable` | no keychain, Secure Enclave or check on this computer (or the helper is not signed into unidy's access group) |
 | `bad_request` | a malformed request, unknown op, or invalid field |
 | `failed` | anything else |
@@ -37,6 +38,7 @@ Bytes travel as standard base64 (`value`, `message`), signatures and key coordin
 
 | op | fields | answer |
 |---|---|---|
+| `restrict` | `prefix` (plain, ending in `.`) | |
 | `hello` | | `protocol` (1), `platform`, `keychain`, `hardwareKeys`, `presence` |
 | `item.set` | `name`, `value`, `presence` (optional) | |
 | `item.get` | `name`, `reason` (optional) | `value` |
@@ -45,7 +47,10 @@ Bytes travel as standard base64 (`value`, `message`), signatures and key coordin
 | `key.public` | `name` | as `key.create` |
 | `key.sign` | `name`, `message`, `reason` (optional) | `signature`: ES256, raw r‖s, 64 bytes |
 | `key.delete` | `name` | |
-| `presence` | `reason` | |
+| `approval.create` | `name` | as `key.create` |
+| `approval.public` | `name` | as `key.create` |
+| `approval.delete` | `name` | |
+| `approve` | `name`, `statement`, `nonce` (32 bytes), `signature` (core's, base64url) | `signature`: the approval key's, ES256 |
 | `clipboard.copy` | `value` (UTF-8), `clearAfterSeconds` (1 to 600) | |
 
 - `presence: true` on an item or a key asks the person (Touch ID or the password) each time it is
@@ -55,7 +60,26 @@ Bytes travel as standard base64 (`value`, `message`), signatures and key coordin
   `presence: true`, every signature asks the person: the Secure Enclave key through its own access
   control, a software key through the presence of the keychain item that holds it. The public key
   is kept apart, so `key.public` never asks.
-- `presence` asks the person on the computer's own dialog, which no terminal or agent can answer.
+- **Approval keys** (`approval.*`) are apart from other keys: `key.sign` cannot reach them, and
+  they sign only through `approve`. Each asks the person every time it is used (the Secure Enclave
+  key through its access control, a software key through its item).
+- `approve` approves a change in core's words (A3b). `statement` is one line of plain text, at most
+  400 characters, written by core in the person's language. Both core and the approval key sign the
+  same message:
+
+  ```text
+  "unidy-approval-1" ‖ 0x00 ‖ nonce (32 bytes) ‖ SHA-256(statement, UTF-8)
+  ```
+
+  The helper checks core's signature against core's statement keys, pinned in its signed bundle
+  (`UnidyStatementKeys` in Info.plist, covered by the bundle's signature and by unidy's pins), and
+  answers `untrusted` before asking anything if none verifies, or `unavailable` when no key is
+  pinned. Then the computer's dialog shows the statement word for word, and the approval key signs
+  the message. So the words the person approves are core's, whatever program asked.
+- `restrict`, once per run, limits the helper until it exits to items and keys whose names start
+  with `prefix`, and closes the clipboard. `unidy mcp` restricts its helper to `mcp.` before
+  anything else, so an agent's process can reach no vault, code, password or unidy's own session.
+  A name outside the prefix answers `bad_request`, before anything else is checked.
 - `clipboard.copy` puts the value on this computer's clipboard only (on macOS,
   `prepareForNewContents(with: .currentHostOnly)`: no Universal Clipboard to the person's iPhone or
   iPad), marks it concealed and transient (`org.nspasteboard.ConcealedType`,

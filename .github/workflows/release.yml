@@ -89,7 +89,9 @@ jobs:
         env:
           UNIDY_SIGN_IDENTITY: Developer ID Application
           UNIDY_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          UNIDY_STATEMENT_KEYS: ${{ vars.UNIDY_STATEMENT_KEYS }}
         run: |
+          [ -n "$UNIDY_STATEMENT_KEYS" ] || { echo "UNIDY_STATEMENT_KEYS is not set: the helper would approve nothing."; exit 1; }
           mkdir -p "$RUNNER_TEMP/helper"
           UNIDY_PROFILE="$RUNNER_TEMP/helper.provisionprofile" native/darwin/bundle.sh "${{ matrix.arch }}" "$(jq -r .version package.json)" "$RUNNER_TEMP/helper"
       - name: Notarize and staple

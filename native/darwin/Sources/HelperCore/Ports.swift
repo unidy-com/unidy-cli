@@ -17,10 +17,11 @@ public protocol KeyMaker {
   func sign(_ kept: Data, _ message: Data, reason: String?) throws(HelperError) -> Data
 }
 
-// The computer's own check: Touch ID, or the person's password.
+// Whether the computer has its own check of the person: Touch ID, or the person's password. Keys
+// and items that ask for it do so themselves; nothing asks for it on its own, since such an
+// answer would reach only unidy, never core.
 public protocol Presence {
   var available: Bool { get }
-  func confirm(reason: String) throws(HelperError)
 }
 
 public protocol Clipboard {

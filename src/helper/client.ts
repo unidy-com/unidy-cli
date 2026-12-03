@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
 // The error codes the helper answers (native/PROTOCOL.md).
-export type HelperCode = 'not_found' | 'exists' | 'denied' | 'unavailable' | 'bad_request' | 'failed';
+export type HelperCode = 'not_found' | 'exists' | 'denied' | 'untrusted' | 'unavailable' | 'bad_request' | 'failed';
 
 export class HelperError extends Error {
   constructor(readonly code: HelperCode | 'stopped') {
@@ -66,7 +66,7 @@ export function startHelper(executable: string): Channel {
   };
 }
 
-const CODES: readonly HelperCode[] = ['not_found', 'exists', 'denied', 'unavailable', 'bad_request', 'failed'];
+const CODES: readonly HelperCode[] = ['not_found', 'exists', 'denied', 'untrusted', 'unavailable', 'bad_request', 'failed'];
 
 function codeOf(value: unknown): HelperCode {
   return CODES.find((c) => c === value) ?? 'failed';

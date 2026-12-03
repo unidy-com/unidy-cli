@@ -1,0 +1,136 @@
+import { createHash, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from 'node:crypto';
+import { HelperError } from '../src/helper/client.ts';
+import type { Approver } from '../src/mcp/approve.ts';
+import { Declined, type Change, type Committed, type Core, type Prepared } from '../src/mcp/core.ts';
+
+// Every value a tool must never pass on, hidden in what the fake core answers as real core might
+// one day by mistake: the tools copy only the fields they name.
+export const SECRETS = {
+  password: 'hunter2-password',
+  totpSecret: 'JBSWY3DPEHPK3PXP',
+  pin: '4321',
+  securityCode: '737',
+  recoveryKit: 'kit-words-alpha-bravo',
+  accessToken: 'at-secret-token',
+  privateKey: 'pk-secret',
+};
+
+// What core and the approval key sign (native/PROTOCOL.md).
+export function approvalMessage(nonce: Buffer, statement: string): Buffer {
+  return Buffer.concat([Buffer.from('unidy-approval-1'), Buffer.from([0]), nonce, createHash('sha256').update(statement).digest()]);
+}
+
+// Core's statement key: the helper pins its public half.
+export const statementKey = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+
+// A fake of core for unidy mcp: the person's data, and changes stated in core's own words, signed
+// by core, and committed only with the registered approval key's signature over that statement,
+// or after Approve in Unidy (A3a, A3b).
+export class FakeCore implements Core {
+  committed: { change: Change; file?: Buffer }[] = [];
+  prepared = new Map<string, { change: Change; message: Buffer }>();
+  phoneApproves = true;
+  constructor(readonly approvalKey: KeyObject) {}
+
+  statementOf(change: Change): string {
+    switch (change.action) {
+      case 'share':
+        return change.recipient === 'joseph@example.com'
+          ? 'Share “Lease 2026” with Joseph García (joseph@example.com)?'
+          : `Share “Lease 2026” with ${change.recipient}, someone you have not shared with before?`;
+      case 'contact.add':
+        return `Add ${change.name} to your contacts?`;
+      case 'contact.update':
+        return `Change your contact ${change.contactId} to ${change.name}?`;
+      case 'document.add':
+        return `Add “${change.name}” (${change.size} bytes) to your documents?`;
+    }
+  }
+
+  async details() {
+    return { name: 'Ana Pérez', emails: [{ value: 'ana@example.com', label: 'home', ...SECRETS }], phones: [{ value: '+34 600 000 000' }], addresses: [], birthDate: '1990-05-04', ...SECRETS };
+  }
+  async documents() {
+    return [{ id: 'd1', name: 'Lease 2026', kind: 'lease', expiresOn: '2027-01-31', ...SECRETS }, { id: 'd2', name: 'Passport', kind: 'passport' }];
+  }
+  async document(id: string) {
+    return (await this.documents()).find((d) => d.id === id);
+  }
+  async documentCopy() {
+    return { name: 'Lease 2026.pdf', mimeType: 'application/pdf', bytes: Buffer.from('%PDF-1.7 copy') };
+  }
+  async contacts(query: string | undefined) {
+    const all = [
+      { id: 'c1', name: 'Joseph García', phones: [{ value: '+34 611 111 111', label: 'mobile' }], emails: [{ value: 'joseph@example.com' }], ...SECRETS },
+      { id: 'c2', name: 'Marta Soler', phones: [], emails: [] },
+    ];
+    return query === undefined ? all : all.filter((c) => c.name.toLowerCase().includes(query.toLowerCase()));
+  }
+  async contact(id: string) {
+    return (await this.contacts(undefined)).find((c) => c.id === id);
+  }
+  async cards() {
+    return [{ id: 'k1', name: 'Work', phones: [{ value: '+34 622 222 222' }], emails: [{ value: 'ana@work.example' }], ...SECRETS }];
+  }
+  async recipient(address: string) {
+    return address === 'joseph@example.com'
+      ? { name: 'Joseph García', address, isNew: false }
+      : { name: address, address, isNew: true };
+  }
+  async prepare(change: Change): Promise<Prepared> {
+    const id = `p${this.prepared.size + 1}`;
+    const nonce = randomBytes(32);
+    const statement = this.statementOf(change);
+    const message = approvalMessage(nonce, statement);
+    this.prepared.set(id, { change, message });
+    return { id, statement, nonce, signature: sign('sha256', message, { key: statementKey.privateKey, dsaEncoding: 'ieee-p1363' }) };
+  }
+  async commit(id: string, approval: { signature: Buffer } | { inUnidy: true }, file?: Buffer): Promise<Committed> {
+    const prepared = this.prepared.get(id);
+    if (prepared === undefined) throw new Error('unknown change');
+    this.prepared.delete(id);
+    if ('inUnidy' in approval) {
+      if (!this.phoneApproves) throw new Declined();
+    } else if (!verify('sha256', prepared.message, { key: this.approvalKey, dsaEncoding: 'ieee-p1363' }, approval.signature)) {
+      throw new Error('approval refused: not signed by the approval key');
+    }
+    this.committed.push(file === undefined ? { change: prepared.change } : { change: prepared.change, file });
+    const c = prepared.change;
+    switch (c.action) {
+      case 'share':
+        return { action: 'share', shareId: 's1' };
+      case 'contact.add':
+      case 'contact.update':
+        return { action: c.action, contact: { id: c.action === 'contact.update' ? c.contactId : 'c9', name: c.name, phones: c.phones.map((value) => ({ value, ...SECRETS })), emails: [] } };
+      case 'document.add':
+        return { action: 'document.add', document: { id: 'd9', name: c.name, kind: c.kind ?? 'other', ...SECRETS } };
+    }
+  }
+}
+
+// The helper's approve op, as the Swift tests hold it: refuses a statement core's pinned key did not
+// sign, shows the statement as it is (`shown`), and signs with the approval key; `decline` makes the
+// person cancel the dialog.
+export function fakeApprover(): { approver: Approver; shown: string[]; publicKey: KeyObject; decline: () => void } {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const shown: string[] = [];
+  let declining = false;
+  return {
+    shown,
+    publicKey,
+    decline: () => {
+      declining = true;
+    },
+    approver: {
+      async approve(prepared) {
+        const message = approvalMessage(prepared.nonce, prepared.statement);
+        if (!verify('sha256', message, { key: statementKey.publicKey, dsaEncoding: 'ieee-p1363' }, prepared.signature)) {
+          throw new HelperError('untrusted');
+        }
+        shown.push(prepared.statement);
+        if (declining) return undefined;
+        return { signature: sign('sha256', message, { key: privateKey, dsaEncoding: 'ieee-p1363' }) };
+      },
+    },
+  };
+}

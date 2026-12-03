@@ -40,7 +40,12 @@ let handler = Handler(
   items: keychain,
   keys: SecureEnclave.isAvailable ? EnclaveKeys() : SoftwareKeys(),
   presence: LocalPresence(),
-  clipboard: Pasteboard(clearer: spawnClearer)
+  clipboard: Pasteboard(clearer: spawnClearer),
+  // Core's statement keys (base64 X9.63), written into Info.plist by bundle.sh: covered by the
+  // bundle's signature and by unidy's pins.
+  statementKeys: (Bundle.main.object(forInfoDictionaryKey: "UnidyStatementKeys") as? [String] ?? []).compactMap {
+    Data(base64Encoded: $0)
+  }
 )
 
 // One request per line on stdin, one answer per line on stdout, until unidy closes stdin.
