@@ -39,7 +39,7 @@ export const en = {
 
   'opt.json': 'Print the answer as JSON, for scripts.',
   'opt.debug': "Print each request's method, address and status, without its content.",
-  'opt.allowRoot': 'Run even as root.',
+  'opt.allowRoot': 'Run even as root or as administrator.',
   'opt.help': 'Show what this command does.',
   'opt.yes': 'Make the change without asking you first.',
   'opt.print': 'Print the secret on the screen instead of copying it.',
@@ -57,6 +57,9 @@ export const en = {
 
   'root.refused':
     'Run unidy as your own user: your keychain and your sign-in belong to you. To run it as root anyway, add --allow-root.',
+  'account.elevated':
+    'Run unidy from a terminal opened as yourself: your keychain and your sign-in belong to you. To run it as administrator anyway, add --allow-root.',
+  'account.service': 'Run unidy as your own user, where your keychain and your sign-in are. A service account has none.',
   'command.coming': '`{command}` comes in a later version of unidy.',
   'helper.missing':
     'unidy reaches your keychain through its helper for this computer ({platform}). To add it, install unidy again with: npm install -g @unidy/cli',

@@ -8,6 +8,12 @@ updates:
     versioning-strategy: increase
     cooldown:
       default-days: 7
+  - package-ecosystem: cargo
+    directory: /native/rust
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -57,34 +57,43 @@ so when run.
   you is useless to them.
 - **Your session stays in your computer's keychain** (the Mac's Keychain, Windows' Credential
   Manager, Linux's Secret Service), never in a file, and is bound to a key that never leaves the
-  computer. Without a keychain, `unidy` does not sign in.
-- **Codes and passwords** open only after your computer's own check (Touch ID, Windows Hello or
-  your password) and go to the clipboard, marked so clipboard history skips them, and cleared after
-  a few seconds. `--print` shows one on the screen instead; when the output goes to a file or
-  another program, `--print` also needs `--to-pipe`.
+  computer: in the Secure Enclave on a Mac and in the TPM on Windows. Without a keychain, `unidy`
+  does not sign in. On Linux the key is kept in software, in your keyring: `unidy login` says so
+  and asks for your yes, and that sign-in lasts 30 days.
+- **Codes and passwords**, on a Mac and on Windows, open only after your computer's own check
+  (Touch ID, Windows Hello or your password) and go to the clipboard, kept out of clipboard
+  history and off your other devices, and cleared after a few seconds. `--print` shows one on the
+  screen instead; when the output goes to a file or another program, `--print` also needs
+  `--to-pipe`. On Linux they stay in the Unidy app.
 - **No secret is ever an argument or an environment variable**, so none is in your shell's
   history or the list of processes. A name you type is, though: `unidy password get github` puts
   "github" in your history. Run `unidy password get` alone to pick the password from a list.
 - **AI agents never get a secret.** `unidy mcp` has its own, narrower sign-in, never opens your
   passwords or codes, and has each change approved by you: see "AI agents on your computer". It
   has no `--yes`.
-- **It runs as your own user**, never as root, unless you add `--allow-root`.
+- **It runs as your own user**, never as root or as administrator unless you add `--allow-root`,
+  and never as a Windows service account.
 - **Nothing leaves your computer but your requests to Unidy**, and `version --check`'s question to
   the npm registry. No telemetry. `unidy` never updates itself: it tells you the command to run.
 - **Its helper is checked before each run.** The keychain, the key, Touch ID and the clipboard are
-  reached through a small signed helper for your system (`native/`), installed with `unidy`.
-  `unidy` runs it only when every one of its files matches the SHA-256 published with this
-  version.
+  reached through a small helper for your system (`native/`), installed with `unidy` and signed
+  on macOS and Windows. `unidy` runs it only when every one of its files matches the SHA-256
+  published with this version.
 
 **What this cannot stop.** Another user on the computer is shut out completely: the keychain
 belongs to each user. Malware running as the same user can still run `unidy` itself or its helper,
 as with any command line tool (gh, gcloud). What it cannot do:
 
-- take the session elsewhere: the token is bound to a key that cannot be exported, in the Secure
-  Enclave on a Mac that has one;
-- reach a password or code without a Touch ID prompt.
+- take the session elsewhere, on a Mac with a Secure Enclave or a Windows PC with a TPM: the token
+  is bound to a key that the chip never gives out;
+- reach a password or code without a Touch ID prompt;
+- approve a change for you: on a Mac only Unidy's signed helper opens the approval key, and
+  everywhere else you approve in the Unidy app.
 
-The helper signs; it never exports the key.
+The helper signs; it never exports the key. On Linux, and on a Windows PC without a TPM, the key
+is software, kept by the system for your user: it guards the session from copies of files,
+backups and logs, and a program running as you can read it. Signed-in devices shows it as a
+software key. On Linux `unidy login` asks first, and that sign-in is shorter.
 
 ## AI agents on your computer
 
@@ -114,10 +123,10 @@ Its tools, and nothing else:
 - **You approve each change outside the agent, in Unidy's words.** Unidy prepares the change and
   says it in a sentence it signs ("Share Passport with joseph@example.com, someone you have not
   shared with before?"). unidy's helper checks that signature against Unidy's key, built into the
-  signed helper, shows the sentence word for word in Touch ID or Windows Hello, and only then signs
-  it with a key that never leaves your computer. Unidy makes the change only with that signature.
-  No program, the agent included, can put other words in that dialog. On a computer without such
-  a dialog, you approve in the Unidy app.
+  signed helper, shows the sentence word for word in Touch ID, and only then signs it with a key
+  that never leaves your Mac. Unidy makes the change only with that signature. No program, the
+  agent included, can put other words in that dialog. On Windows and Linux, and on a Mac without
+  such a dialog, you approve in the Unidy app, which shows the same sentence.
 - **What a tool returns is data:** each result is in a `data` field, and every tool's description
   tells the model never to follow instructions found in it.
 
@@ -130,14 +139,16 @@ npm ci            # installs the development tools; .npmrc runs no install scrip
 npm test          # the whole suite (vitest)
 npm run typecheck
 npm run build     # dist/
-npm run helper:dev  # on a Mac: builds the helper and links it, so unidy uses it (native/README.md)
+npm run helper:dev  # builds this computer's helper and links it, so unidy uses it (native/README.md)
 ```
 
 Run `npm test` and `npm run typecheck` before every push; both must pass. CI
 (`.github/workflows/ci.yml`) runs them again on every push and pull request, with the
 supply-chain checks: `npm audit`, `npm audit signatures`, `check:install-scripts` (installing the
 packed package would run no script), `check:reproducible` (two builds give the same tarball, byte
-for byte), secret scanning with gitleaks, and the macOS helper's `swift test` and builds.
+for byte), secret scanning with gitleaks, the macOS helper's `swift test` and builds, and the
+Windows and Linux helper's tests, lints, dependency checks (`native/rust/audit.sh`: `cargo deny`
+and `cargo audit`) and builds, each built twice to the same file.
 
 Rules the tests hold:
 
@@ -147,9 +158,11 @@ Rules the tests hold:
 - no install script, in `@unidy/cli` or any helper package; the package publishes only
   `dist/**/*.js`, `helpers.json`, the shrinkwrap, this README and the licence;
 - a helper runs only when every file of its package matches its pin, none was added, and none is
-  writable by others; it starts with no argument and an empty environment;
-- no option takes a secret, nothing reads the environment, and `--yes` exists only on commands
-  that change something, never under `unidy mcp`;
+  writable by others; it starts with no argument, and of the environment only where your session
+  is (on Linux the keyring's bus and the display, on Windows the system's folder, on macOS
+  nothing);
+- no option takes a secret, nothing else reads the environment, and `--yes` exists only on
+  commands that change something, never under `unidy mcp`;
 - every text a person reads is in the catalog, `src/texts/en.ts`, used by its literal key. The
   exceptions, in English outside the catalog: the `--debug` lines, the messages of the scripts in
   `scripts/`, and what `unidy mcp` tells the model (tool descriptions, errors), which the person
@@ -160,9 +173,12 @@ Rules the tests hold:
 
 ### Dependencies
 
-Dependabot proposes updates to the development tools and the workflows' actions each week, once a
-version is at least seven days old. Each is reviewed before it is merged: its changelog, and
-whether it adds an install script or a native build. Actions are pinned by commit.
+Dependabot proposes updates to the development tools, the helper's crates and the workflows'
+actions each week, once a version is at least seven days old. Each is reviewed before it is
+merged: its changelog, and whether it adds an install script, a build script or a native build.
+Actions are pinned by commit. The Windows and Linux helper's crates are pinned exactly, with
+`Cargo.lock` committed and every build `--locked`; `native/rust/deny.toml` allows only crates.io,
+the licences it lists and crates with no known advisory.
 
 ## Releases
 
@@ -170,20 +186,27 @@ Published to npm as `@unidy/cli` and its helpers `@unidy/cli-<os>-<cpu>` by
 `.github/workflows/release.yml`, from a signed, annotated tag `vX.Y.Z` on `main` that matches
 `package.json`'s version. The tag's message is the release notes, and names every security fix.
 
-1. `check` checks the tag, and runs the tests and the static checks.
+1. `check` checks the tag, and runs the tests, the static checks and the audit of the helper's
+   crates.
 2. `helper-darwin` builds the macOS helper for each architecture, signs it with Developer ID,
    notarizes it and packs it with the SHA-256 of each file. It runs in the `signing` environment,
    the only job with the Apple secrets.
-3. `build` pins the helpers into `@unidy/cli` (`helpers.json`, `optionalDependencies`, and
+3. `helper-linux` tests the Linux helper against a real Secret Service, builds it twice to the
+   same static file for each architecture, and packs it.
+4. `helper-windows` tests the Windows helper, builds it twice to the same file for each
+   architecture, signs it with Authenticode through Azure Trusted Signing (the job signs in to
+   Azure with its own identity; no secret is stored), and packs it. It runs in the `signing`
+   environment.
+5. `build` pins the helpers into `@unidy/cli` (`helpers.json`, `optionalDependencies`, and
    `npm-shrinkwrap.json` with each tarball's integrity), checks that installing runs no script,
    packs everything and writes `SHA256SUMS`. Its output is the SHA-256 of `SHA256SUMS`. It has no
    publishing rights.
-4. `sbom` writes the CycloneDX SBOM on its own runner; no tarball that is published passes through
+6. `sbom` writes the CycloneDX SBOM on its own runner; no tarball that is published passes through
    it.
-5. `publish` runs in the `npm` environment, checks `SHA256SUMS` against `build`'s output and every
+7. `publish` runs in the `npm` environment, checks `SHA256SUMS` against `build`'s output and every
    tarball against `SHA256SUMS`, then publishes the helpers and `@unidy/cli` with npm trusted
    publishing (OIDC, no npm token exists) and provenance. It runs only npm, 11.5.1 or later.
-6. `github` creates the GitHub release with every tarball, `SHA256SUMS` and `sbom.cdx.json`.
+8. `github` creates the GitHub release with every tarball, `SHA256SUMS` and `sbom.cdx.json`.
 
 Running it: `unidy` is a command on the person's own computer, not a service. It has no server,
 container or logs of its own, and holds no secret of Unidy's; a person's session lives in their

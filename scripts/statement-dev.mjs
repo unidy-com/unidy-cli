@@ -1,10 +1,11 @@
 // For development: a statement key that stands in for core's, so the helper's approve op can be
 // tried by hand (native/README.md, "Checked by hand").
 //
-//   node scripts/statement-dev.mjs key                  prints the public key, for UNIDY_STATEMENT_KEYS
+//   node scripts/statement-dev.mjs key                  writes the public key to native/.dev/statement-keys
+//                                                       and prints that path, for UNIDY_STATEMENT_KEYS_FILE
 //   node scripts/statement-dev.mjs approve "<statement>"  prints an approve request signed by it
 //
-// The private key stays in native/.dev/statement.pem, which git ignores.
+// The private key stays in native/.dev/statement.pem; native/.dev is ignored by git.
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,7 +22,9 @@ const key = createPrivateKey(readFileSync(file));
 const [command, statement] = process.argv.slice(2);
 if (command === 'key') {
   const jwk = key.export({ format: 'jwk' });
-  console.log(Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]).toString('base64'));
+  const point = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]).toString('base64');
+  writeFileSync(join(dir, 'statement-keys'), `${point}\n`);
+  console.log(join(dir, 'statement-keys'));
 } else if (command === 'approve' && statement) {
   const nonce = randomBytes(32);
   const message = Buffer.concat([Buffer.from('unidy-approval-1'), Buffer.from([0]), nonce, createHash('sha256').update(statement).digest()]);

@@ -1,0 +1,642 @@
+{
+  "about": "The helper protocol (native/PROTOCOL.md), as every helper must answer it: each case runs its steps in order on a fresh helper with a keychain in memory, software keys, and statementKey pinned unless the case says otherwise. Each step gives the request and either ok or the error code.",
+  "statementKey": {
+    "publicX963": "BBM9g9g0tWCX80s0ayfeQHtP8/Swxizn4oZ8x+q6XrlNCSJJns2Zi7eVaLxZfpMRTJ+QHo3tCnAUjMr8m8VB7Qs=",
+    "privateJwkForRegenerating": {
+      "kty": "EC",
+      "x": "Ez2D2DS1YJfzSzRrJ95Ae0_z9LDGLOfihnzH6rpeuU0",
+      "y": "CSJJns2Zi7eVaLxZfpMRTJ-QHo3tCnAUjMr8m8VB7Qs",
+      "crv": "P-256",
+      "d": "DeIaj3iQI2_ptB2g-hVBKBL1swrqBTzZ4LgAs-s0wrw"
+    }
+  },
+  "approvalMessage": [
+    {
+      "nonceHex": "0707070707070707070707070707070707070707070707070707070707070707",
+      "statement": "Share “Passport” with x@attacker.example, someone you have not shared with before?",
+      "messageHex": "756e6964792d617070726f76616c2d310007070707070707070707070707070707070707070707070707070707070707075aad8f2b453d5794da0d15a1f894b9fd32d612acb99099a71fff55e88acf4f53"
+    },
+    {
+      "nonceHex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "statement": "Add Eva to your contacts?",
+      "messageHex": "756e6964792d617070726f76616c2d31000000000000000000000000000000000000000000000000000000000000000000441ff7c734c92911ee21e3af41eef8875e953074e278f2f0e2e0d1b2977c128c"
+    }
+  ],
+  "cases": [
+    {
+      "name": "refuses an unknown op",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "nothing"
+          },
+          "error": "bad_request"
+        }
+      ]
+    },
+    {
+      "name": "refuses a request without a name",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "item.get"
+          },
+          "error": "bad_request"
+        }
+      ]
+    },
+    {
+      "name": "refuses the name \"\"",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "item.get",
+            "name": ""
+          },
+          "error": "bad_request"
+        }
+      ]
+    },
+    {
+      "name": "refuses the name \"../other\"",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "item.get",
+            "name": "../other"
+          },
+          "error": "bad_request"
+        }
+      ]
+    },
+    {
+      "name": "refuses the name \"a b\"",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "item.get",
+            "name": "a b"
+          },
+          "error": "bad_request"
+        }
+      ]
+    },
+    {
+      "name": "refuses the name \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "item.get",
+            "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "error": "bad_request"
+        }
+      ]
+    },
+    {
+      "name": "refuses the name \"naïve\"",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "item.get",
+            "name": "naïve"
+          },
+          "error": "bad_request"
+        }
+      ]
+    },
+    {
+      "name": "keeps, reads and deletes an item",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "item.set",
+            "name": "session",
+            "value": "cnQtMQ=="
+          },
+          "ok": true
+        },
+        {
+          "request": {
+            "id": 2,
+            "op": "item.get",
+            "name": "session"
+          },
+          "ok": true,
+          "value": "cnQtMQ=="
+        },
+        {
+          "request": {
+            "id": 3,
+            "op": "item.delete",
+            "name": "session"
+          },
+          "ok": true
+        },
+        {
+          "request": {
+            "id": 4,
+            "op": "item.get",
+            "name": "session"
+          },
+          "error": "not_found"
+        }
+      ]
+    },
+    {
+      "name": "keeps items and keys apart",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "key.create",
+            "name": "session"
+          },
+          "ok": true
+        },
+        {
+          "request": {
+            "id": 2,
+            "op": "item.get",
+            "name": "session"
+          },
+          "error": "not_found"
+        },
+        {
+          "request": {
+            "id": 3,
+            "op": "key.create",
+            "name": "session"
+          },
+          "error": "exists"
+        }
+      ]
+    },
+    {
+      "name": "answers unavailable for every keychain op without a keychain",
+      "keychain": false,
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "item.set",
+            "name": "session",
+            "value": "dg==",
+            "message": "bQ=="
+          },
+          "error": "unavailable"
+        },
+        {
+          "request": {
+            "id": 2,
+            "op": "item.get",
+            "name": "session",
+            "value": "dg==",
+            "message": "bQ=="
+          },
+          "error": "unavailable"
+        },
+        {
+          "request": {
+            "id": 3,
+            "op": "item.delete",
+            "name": "session",
+            "value": "dg==",
+            "message": "bQ=="
+          },
+          "error": "unavailable"
+        },
+        {
+          "request": {
+            "id": 4,
+            "op": "key.create",
+            "name": "session",
+            "value": "dg==",
+            "message": "bQ=="
+          },
+          "error": "unavailable"
+        },
+        {
+          "request": {
+            "id": 5,
+            "op": "key.public",
+            "name": "session",
+            "value": "dg==",
+            "message": "bQ=="
+          },
+          "error": "unavailable"
+        },
+        {
+          "request": {
+            "id": 6,
+            "op": "key.sign",
+            "name": "session",
+            "value": "dg==",
+            "message": "bQ=="
+          },
+          "error": "unavailable"
+        },
+        {
+          "request": {
+            "id": 7,
+            "op": "key.delete",
+            "name": "session",
+            "value": "dg==",
+            "message": "bQ=="
+          },
+          "error": "unavailable"
+        },
+        {
+          "request": {
+            "id": 8,
+            "op": "approval.create",
+            "name": "session",
+            "value": "dg==",
+            "message": "bQ=="
+          },
+          "error": "unavailable"
+        },
+        {
+          "request": {
+            "id": 9,
+            "op": "approval.public",
+            "name": "session",
+            "value": "dg==",
+            "message": "bQ=="
+          },
+          "error": "unavailable"
+        },
+        {
+          "request": {
+            "id": 10,
+            "op": "approval.delete",
+            "name": "session",
+            "value": "dg==",
+            "message": "bQ=="
+          },
+          "error": "unavailable"
+        }
+      ]
+    },
+    {
+      "name": "limits the clipboard to 1 to 600 seconds",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "clipboard.copy",
+            "value": "eA==",
+            "clearAfterSeconds": 0
+          },
+          "error": "bad_request"
+        },
+        {
+          "request": {
+            "id": 2,
+            "op": "clipboard.copy",
+            "value": "eA==",
+            "clearAfterSeconds": 601
+          },
+          "error": "bad_request"
+        },
+        {
+          "request": {
+            "id": 3,
+            "op": "clipboard.copy",
+            "value": "eA==",
+            "clearAfterSeconds": "20"
+          },
+          "error": "bad_request"
+        },
+        {
+          "request": {
+            "id": 4,
+            "op": "clipboard.copy",
+            "value": "MTIzNDU2",
+            "clearAfterSeconds": 20
+          },
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "once restricted, reaches only its prefix and no clipboard",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "item.set",
+            "name": "vault",
+            "value": "aw=="
+          },
+          "ok": true
+        },
+        {
+          "request": {
+            "id": 2,
+            "op": "restrict",
+            "prefix": "mcp."
+          },
+          "ok": true
+        },
+        {
+          "request": {
+            "id": 3,
+            "op": "item.get",
+            "name": "vault"
+          },
+          "error": "bad_request"
+        },
+        {
+          "request": {
+            "id": 4,
+            "op": "clipboard.copy",
+            "value": "eA==",
+            "clearAfterSeconds": 5
+          },
+          "error": "bad_request"
+        },
+        {
+          "request": {
+            "id": 5,
+            "op": "restrict",
+            "prefix": "other."
+          },
+          "error": "bad_request"
+        },
+        {
+          "request": {
+            "id": 6,
+            "op": "item.set",
+            "name": "mcp.session",
+            "value": "dA=="
+          },
+          "ok": true
+        }
+      ]
+    },
+    {
+      "name": "restricts before anything else is checked",
+      "keychain": false,
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "restrict",
+            "prefix": "mcp."
+          },
+          "ok": true
+        },
+        {
+          "request": {
+            "id": 2,
+            "op": "item.get",
+            "name": "session"
+          },
+          "error": "bad_request"
+        },
+        {
+          "request": {
+            "id": 3,
+            "op": "item.get",
+            "name": "mcp.session"
+          },
+          "error": "unavailable"
+        }
+      ]
+    },
+    {
+      "name": "refuses the prefix \"\"",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "restrict",
+            "prefix": ""
+          },
+          "error": "bad_request"
+        }
+      ]
+    },
+    {
+      "name": "refuses the prefix \"mcp\"",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "restrict",
+            "prefix": "mcp"
+          },
+          "error": "bad_request"
+        }
+      ]
+    },
+    {
+      "name": "refuses the prefix \"../\"",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "restrict",
+            "prefix": "../"
+          },
+          "error": "bad_request"
+        }
+      ]
+    },
+    {
+      "name": "refuses the prefix \"a b.\"",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "restrict",
+            "prefix": "a b."
+          },
+          "error": "bad_request"
+        }
+      ]
+    },
+    {
+      "name": "approves the statement core signed",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "approval.create",
+            "name": "mcp.approval"
+          },
+          "ok": true
+        },
+        {
+          "request": {
+            "id": 2,
+            "op": "approve",
+            "name": "mcp.approval",
+            "statement": "Share “Passport” with x@attacker.example, someone you have not shared with before?",
+            "nonce": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+            "signature": "GGy-3IJtpc-fRM5U8YkLUMQ0uF05yXx4HgPFfPkVdid6aNfBwLBD0h0Gb8E1eCVOmlb2KpIlDymskoGrvtTZUg"
+          },
+          "ok": true,
+          "verifiesOver": 0
+        }
+      ]
+    },
+    {
+      "name": "refuses a statement core did not sign",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "approval.create",
+            "name": "mcp.approval"
+          },
+          "ok": true
+        },
+        {
+          "request": {
+            "id": 2,
+            "op": "approve",
+            "name": "mcp.approval",
+            "statement": "Confirm it is you",
+            "nonce": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+            "signature": "KyORhLRGVh_NagJeI22Cy8-B7jqzNEqX_Lgw9rCey8j7SGyizG0gbVjSrixgVZ65B_AiNGleykTBbHc1GshnYA"
+          },
+          "error": "untrusted"
+        }
+      ]
+    },
+    {
+      "name": "refuses a statement that is not one line of plain text",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "approval.create",
+            "name": "mcp.approval"
+          },
+          "ok": true
+        },
+        {
+          "request": {
+            "id": 2,
+            "op": "approve",
+            "name": "mcp.approval",
+            "statement": "Share\nwith x",
+            "nonce": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+            "signature": "H0gqzjMxrrJQ_h9PuLbnxOBvotf0bdziMec0wUv2Q-NCf6Z_eUq_hbphajyFPkrhAQXydVjFPXEjQyg6oyEPtQ"
+          },
+          "error": "bad_request"
+        },
+        {
+          "request": {
+            "id": 3,
+            "op": "approve",
+            "name": "mcp.approval",
+            "statement": "Share ‮with x",
+            "nonce": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+            "signature": "SIRsy8LZItaRqdxyipHUfk965ZAvotptwWdLoGI40JWsv7d3tKm9r9hHs-s8dvZhj66Oq7xJ9L34P3otd-z7Hw"
+          },
+          "error": "bad_request"
+        },
+        {
+          "request": {
+            "id": 4,
+            "op": "approve",
+            "name": "mcp.approval",
+            "statement": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "nonce": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+            "signature": "vI3ha8ldXVlfU84pSSALJMA7xhMJAR-9AkFMMq5GQN9_gDOAGdFrsyUDvpVau5oS-dTCXQL3zO5fFmDrHQiYig"
+          },
+          "error": "bad_request"
+        },
+        {
+          "request": {
+            "id": 5,
+            "op": "approve",
+            "name": "mcp.approval",
+            "statement": "Share “Passport” with x@attacker.example, someone you have not shared with before?",
+            "nonce": "AQEBAQEBAQEBAQEBAQEBAQ==",
+            "signature": "TFzYp1LRdO-yHWyr9fRl2g0NVVUsWJ-qmXPeeV-1kBOsH2V3pRfvXdoP8cwjjzQXFoaQWIVeJEqYx0n2cYGIzQ"
+          },
+          "error": "bad_request"
+        }
+      ]
+    },
+    {
+      "name": "never signs with an approval key through key.sign, nor approves with a plain key",
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "approval.create",
+            "name": "mcp.approval"
+          },
+          "ok": true
+        },
+        {
+          "request": {
+            "id": 2,
+            "op": "key.sign",
+            "name": "mcp.approval",
+            "message": "bQ==",
+            "reason": "Confirm it is you"
+          },
+          "error": "not_found"
+        },
+        {
+          "request": {
+            "id": 3,
+            "op": "key.create",
+            "name": "plain"
+          },
+          "ok": true
+        },
+        {
+          "request": {
+            "id": 4,
+            "op": "approve",
+            "name": "plain",
+            "statement": "Share “Passport” with x@attacker.example, someone you have not shared with before?",
+            "nonce": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+            "signature": "pyHQOHCsmz7OGU17G_2MP5-ZbWfZz80gXxFx-NilQy3hMyRPZezfqW3ru2dWQ6t9AMoPBgbb_aA6ZNzoHd1P7w"
+          },
+          "error": "not_found"
+        }
+      ]
+    },
+    {
+      "name": "approves nothing without a pinned statement key",
+      "statementKey": false,
+      "steps": [
+        {
+          "request": {
+            "id": 1,
+            "op": "approval.create",
+            "name": "mcp.approval"
+          },
+          "ok": true
+        },
+        {
+          "request": {
+            "id": 2,
+            "op": "approve",
+            "name": "mcp.approval",
+            "statement": "Share “Passport” with x@attacker.example, someone you have not shared with before?",
+            "nonce": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+            "signature": "-PiK8uCRekQUhhRVQg-vEHPM5gGXBB-O3GbCkFp4GNzwKwfr7bv7xxRK4y5eXHBQQCURQCr4W5i8iWiVDVH9dg"
+          },
+          "error": "unavailable"
+        }
+      ]
+    }
+  ]
+}

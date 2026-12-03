@@ -15,10 +15,27 @@ export interface Channel {
   close(): void;
 }
 
+// What the helper needs to find the person's session, and nothing else of unidy's environment:
+// on Linux where the keyring's bus and the display are, on Windows where the system is.
+const PASSED: Readonly<Record<string, readonly string[]>> = {
+  linux: ['DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY'],
+  win32: ['SystemRoot'],
+};
+
+export function helperEnvironment(platform: string, all: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  const passed: Record<string, string> = {};
+  for (const name of PASSED[platform] ?? []) {
+    const value = all[name];
+    if (value !== undefined) passed[name] = value;
+  }
+  return passed;
+}
+
 // Runs the helper and speaks to it one JSON line per request and answer. Nothing goes in its
-// arguments or environment: every value, secrets included, travels on its stdin.
-export function startHelper(executable: string): Channel {
-  const child = spawn(executable, [], { stdio: ['pipe', 'pipe', 'ignore'], env: {}, windowsHide: true });
+// arguments, and its environment is only `helperEnvironment`: every value, secrets included,
+// travels on its stdin.
+export function startHelper(executable: string, env: Record<string, string> = helperEnvironment(process.platform, process.env)): Channel {
+  const child = spawn(executable, [], { stdio: ['pipe', 'pipe', 'ignore'], env, windowsHide: true });
   const pending = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>();
   let next = 1;
   let stopped = false;

@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -9,6 +9,7 @@ import { localFiles } from '../src/mcp/files.ts';
 import { serve } from '../src/mcp/server.ts';
 import { TOOLS, type ToolContext } from '../src/mcp/tools.ts';
 import { approvalMessage, FakeCore, fakeApprover, SECRETS } from './fake-core.ts';
+import { ROOT } from './source.ts';
 
 // An MCP session against unidy mcp's server: send messages, read its answers by id.
 function session(ctx: ToolContext) {
@@ -197,6 +198,16 @@ describe('reading a file to add', () => {
 });
 
 describe('changes, approved by the person where the agent cannot answer (A3, A3a, A3b)', () => {
+  it('signs the message the helpers\' shared cases give', () => {
+    const vectors = JSON.parse(readFileSync(join(ROOT, 'native/vectors/protocol.json'), 'utf8')) as {
+      approvalMessage: { nonceHex: string; statement: string; messageHex: string }[];
+    };
+    expect(vectors.approvalMessage.length).toBeGreaterThan(0);
+    for (const v of vectors.approvalMessage) {
+      expect(approvalMessage(Buffer.from(v.nonceHex, 'hex'), v.statement).toString('hex')).toBe(v.messageHex);
+    }
+  });
+
   it('shares a document once the approval key signs core\'s statement, shown as core wrote it', async () => {
     const { s, core, fake } = setup();
     const r = await s.call('share_document', { document_id: 'd1', recipient: 'joseph@example.com' });

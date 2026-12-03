@@ -1,0 +1,4 @@
+# The compiler every build of the helper uses, so two builds of one commit give the same file.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]

@@ -13,8 +13,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   const ok = (o = {}) => reply({ ...o, id: r.id, ok: true });
   const no = (error) => reply({ id: r.id, ok: false, error });
   switch (r.op) {
-    case 'hello': return ok({ protocol: 1, platform: 'fake', keychain: true, hardwareKeys: true, presence: true });
-    case 'seen': return ok({ args: process.argv.length - 2, env: Object.keys(process.env).filter((k) => !k.startsWith('__CF')) });
+    case 'hello': return ok({ protocol: 1, platform: 'fake', keychain: true, hardwareKeys: true, presence: true, approvals: false, elevated: r.elevated === true, serviceAccount: false });
+    case 'seen': return ok({ args: process.argv.length - 2, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('__CF'))) });
     case 'item.set': items.set(r.name, r.value); return ok();
     case 'item.get': return items.has(r.name) ? ok({ value: items.get(r.name) }) : no('not_found');
     case 'item.delete': return items.delete(r.name) ? ok() : no('not_found');

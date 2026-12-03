@@ -4,6 +4,10 @@
 #   check          the tag, the tests and the static checks.
 #   helper-darwin  the macOS helper per architecture: built, signed with Developer ID, notarized,
 #                  packed as @unidy/cli-darwin-<cpu> with the SHA-256 of each file.
+#   helper-linux   the Linux helper per architecture: tested, built twice to the same static file,
+#                  packed as @unidy/cli-linux-<cpu>.
+#   helper-windows the Windows helper per architecture: tested, built twice to the same file, signed
+#                  with Authenticode (Azure Trusted Signing), packed as @unidy/cli-win32-<cpu>.
 #   build          pins the helpers into @unidy/cli (helpers.json, optionalDependencies,
 #                  npm-shrinkwrap.json), checks it, packs everything; its output is SHA256SUMS' hash.
 #   sbom           the CycloneDX SBOM, on its own runner and artifact, never given to publish.
@@ -46,6 +50,8 @@ jobs:
       - run: npm audit signatures
       - run: npm run typecheck
       - run: npm test
+      - name: The helper's crates, checked for advisories, licences and sources
+        run: native/rust/audit.sh
 
   helper-darwin:
     needs: check
@@ -89,11 +95,14 @@ jobs:
         env:
           UNIDY_SIGN_IDENTITY: Developer ID Application
           UNIDY_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-          UNIDY_STATEMENT_KEYS: ${{ vars.UNIDY_STATEMENT_KEYS }}
         run: |
-          [ -n "$UNIDY_STATEMENT_KEYS" ] || { echo "UNIDY_STATEMENT_KEYS is not set: the helper would approve nothing."; exit 1; }
+          grep -qv '^[[:space:]]*\(#\|$\)' native/statement-keys || { echo "native/statement-keys is empty: the helper would approve nothing."; exit 1; }
           mkdir -p "$RUNNER_TEMP/helper"
           UNIDY_PROFILE="$RUNNER_TEMP/helper.provisionprofile" native/darwin/bundle.sh "${{ matrix.arch }}" "$(jq -r .version package.json)" "$RUNNER_TEMP/helper"
+      - name: The bundle pins exactly native/statement-keys
+        run: |
+          plutil -extract UnidyStatementKeys json -o - "$RUNNER_TEMP/helper/unidy-helper.app/Contents/Info.plist" \
+            | node -e 'const fs=require("fs"); const pinned=JSON.parse(fs.readFileSync(0,"utf8")); const committed=fs.readFileSync("native/statement-keys","utf8").split("\n").map(l=>l.trim()).filter(l=>l&&!l.startsWith("#")); if (JSON.stringify(pinned)!==JSON.stringify(committed)) { console.error("The bundle pins other keys than native/statement-keys."); process.exit(1); }'
       - name: Notarize and staple
         env:
           NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
@@ -119,8 +128,100 @@ jobs:
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
 
+  helper-linux:
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - cpu: x64
+            runner: ubuntu-24.04
+          - cpu: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The tests, against a real Secret Service
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq dbus gnome-keyring
+          native/rust/linux-test.sh here
+      - name: Build, twice, to the same file
+        run: node scripts/rust-helper.mjs linux "${{ matrix.cpu }}" "$RUNNER_TEMP/helper" --twice
+      - name: Pack @unidy/cli-linux-${{ matrix.cpu }}
+        run: node scripts/platform-package.mjs linux "${{ matrix.cpu }}" "$RUNNER_TEMP/helper" out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: helper-linux-${{ matrix.cpu }}
+          path: |
+            out/*.tgz
+            out/*.pin.json
+          if-no-files-found: error
+
+  helper-windows:
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    environment: signing
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        include:
+          - cpu: x64
+            runner: windows-latest
+          - cpu: arm64
+            runner: windows-11-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The tests, against this runner's Credential Manager and key store
+        run: cargo test --locked
+        working-directory: native/rust
+      - name: Build, twice, to the same file
+        run: node scripts/rust-helper.mjs win32 "${{ matrix.cpu }}" "$env:RUNNER_TEMP/helper" --twice
+      - name: Sign in to Azure with this job's identity, no stored secret
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign with Authenticode
+        uses: azure/trusted-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: ${{ runner.temp }}\helper\unidy-helper.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: The signature is valid
+        run: |
+          $signature = Get-AuthenticodeSignature "$env:RUNNER_TEMP/helper/unidy-helper.exe"
+          if ($signature.Status -ne 'Valid') { Write-Error "The helper's signature is $($signature.Status)."; exit 1 }
+      - name: Pack @unidy/cli-win32-${{ matrix.cpu }}
+        run: node scripts/platform-package.mjs win32 "${{ matrix.cpu }}" "$env:RUNNER_TEMP/helper" out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: helper-win32-${{ matrix.cpu }}
+          path: |
+            out/*.tgz
+            out/*.pin.json
+          if-no-files-found: error
+
   build:
-    needs: helper-darwin
+    needs: [helper-darwin, helper-linux, helper-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:

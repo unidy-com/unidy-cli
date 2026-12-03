@@ -5,3 +5,4 @@ sbom.cdx.json
 helpers.json
 native/.dev/
 native/darwin/.build/
+native/rust/target/

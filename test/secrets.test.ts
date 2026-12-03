@@ -21,8 +21,12 @@ describe('nothing secret in arguments, the environment or the history', () => {
     expect(found.sort()).toEqual(Object.keys(VALUE_OPTIONS).sort());
   });
 
-  it('never reads the environment', () => {
-    for (const { path, code } of sources()) expect(code, path).not.toMatch(/process\.env|\benv\[/);
+  it('never reads the environment, but to hand the helper where the session is', () => {
+    for (const { path, code } of sources()) {
+      const reads = [...code.matchAll(/.*(?:process\.env|\benv\[).*/g)].map((m) => m[0].trim());
+      if (path !== 'helper/client.ts') expect(reads, path).toEqual([]);
+      else expect(reads).toEqual([expect.stringContaining('env: Record<string, string> = helperEnvironment(process.platform, process.env)')]);
+    }
   });
 
   it('reads its arguments only at the entry point', () => {

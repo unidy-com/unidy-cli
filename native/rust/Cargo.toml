@@ -1,0 +1,42 @@
+[package]
+name = "unidy-helper"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "unidy's helper on Windows and Linux: the keychain, keys and clipboard (native/PROTOCOL.md)"
+
+[dependencies]
+base64 = "=0.23.1"
+getrandom = "=0.4.3"
+p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "std"] }
+serde_json = "=1.0.154"
+sha2 = "=0.11.3"
+zeroize = "=1.9.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "=3.7.0", default-features = false, features = ["wayland-data-control"] }
+libc = "=0.2.191"
+secret-service = { version = "=6.0.0", default-features = false, features = ["rt-default", "crypto-rust"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.101.0", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Credentials",
+  "Win32_Security_Cryptography",
+  "Win32_System_Console",
+  "Win32_System_DataExchange",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_System_Threading",
+  "Win32_System_TpmBaseServices",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+panic = "abort"
+strip = true

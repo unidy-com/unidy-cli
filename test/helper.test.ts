@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { HelperError, startHelper, type Channel } from '../src/helper/client.ts';
+import { HelperError, helperEnvironment, startHelper, type Channel } from '../src/helper/client.ts';
 import { Helper } from '../src/helper/helper.ts';
+import { checkAccount } from '../src/helper/index.ts';
+import { text } from '../src/text.ts';
+import { CommandError } from '../src/types.ts';
 import { fakeHelper } from './fake-helper.ts';
 
 const executable = fakeHelper();
 let open: Channel[] = [];
-function start(): { channel: Channel; helper: Helper } {
-  const channel = startHelper(executable);
+function start(env: Record<string, string> = {}): { channel: Channel; helper: Helper } {
+  const channel = startHelper(executable, env);
   open.push(channel);
   return { channel, helper: new Helper(channel) };
 }
@@ -16,13 +19,42 @@ afterEach(() => {
 });
 
 describe('the helper', () => {
-  it('is started with no argument and no environment', async () => {
-    const { channel } = start();
-    expect(await channel.call('seen', {}, 5000)).toMatchObject({ args: 0, env: [] });
+  it('is started with no argument and only the environment it is given', async () => {
+    expect(await start().channel.call('seen', {}, 5000)).toMatchObject({ args: 0, env: {} });
+    expect(await start({ DISPLAY: ':0' }).channel.call('seen', {}, 5000)).toMatchObject({ args: 0, env: { DISPLAY: ':0' } });
+  });
+
+  it('is given only where the session is, never the rest of unidy\'s environment', () => {
+    const env = {
+      PATH: '/usr/bin',
+      HOME: '/home/ana',
+      UNIDY_TOKEN: 'secret',
+      NODE_OPTIONS: '--require ./evil.js',
+      LD_PRELOAD: '/tmp/evil.so',
+      DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus',
+      XDG_RUNTIME_DIR: '/run/user/1000',
+      DISPLAY: ':0',
+      SystemRoot: 'C:\\Windows',
+    };
+    expect(helperEnvironment('darwin', env)).toEqual({});
+    expect(helperEnvironment('linux', env)).toEqual({
+      DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus',
+      XDG_RUNTIME_DIR: '/run/user/1000',
+      DISPLAY: ':0',
+    });
+    expect(helperEnvironment('win32', env)).toEqual({ SystemRoot: 'C:\\Windows' });
+  });
+
+  it('refuses a service account always, and an administrator unless told', async () => {
+    const hello = await start().helper.hello();
+    expect(() => checkAccount(hello, false)).not.toThrow();
+    expect(() => checkAccount({ ...hello, elevated: true }, false)).toThrow(new CommandError(text('account.elevated')));
+    expect(() => checkAccount({ ...hello, elevated: true }, true)).not.toThrow();
+    expect(() => checkAccount({ ...hello, serviceAccount: true }, true)).toThrow(new CommandError(text('account.service')));
   });
 
   it('says what the computer offers', async () => {
-    expect(await start().helper.hello()).toEqual({ protocol: 1, platform: 'fake', keychain: true, hardwareKeys: true, presence: true });
+    expect(await start().helper.hello()).toEqual({ protocol: 1, platform: 'fake', keychain: true, hardwareKeys: true, presence: true, approvals: false, elevated: false, serviceAccount: false });
   });
 
   it('keeps and reads an item, and zeroes the secret it was given', async () => {

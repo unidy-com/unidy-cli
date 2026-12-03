@@ -7,6 +7,12 @@ export interface Hello {
   keychain: boolean;
   hardwareKeys: boolean;
   presence: boolean;
+  // Approves core's statements on this computer; otherwise unidy asks in the Unidy app.
+  approvals: boolean;
+  // The run is an administrator's (Windows) or root's (Linux).
+  elevated: boolean;
+  // The run is a Windows service account's, which has no keychain of a person's.
+  serviceAccount: boolean;
 }
 
 // A P-256 public key as a JWK, and whether it lives in hardware (Secure Enclave or TPM).
@@ -31,6 +37,9 @@ export class Helper {
       keychain: a.keychain === true,
       hardwareKeys: a.hardwareKeys === true,
       presence: a.presence === true,
+      approvals: a.approvals === true,
+      elevated: a.elevated === true,
+      serviceAccount: a.serviceAccount === true,
     };
   }
 

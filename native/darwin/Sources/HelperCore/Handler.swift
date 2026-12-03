@@ -65,6 +65,8 @@ public final class Handler {
       return [
         "protocol": protocolVersion, "platform": platform, "keychain": keychain,
         "hardwareKeys": keys.hardware, "presence": presence.available,
+        // Approvals of core's statements on this computer: otherwise unidy asks in the Unidy app.
+        "approvals": keychain && !statementKeys.isEmpty && presence.available,
       ]
     case "item.set":
       try items.set(itemName(try allowed(r.name())), try r.bytes("value"), presence: r.flag("presence"))

@@ -1,0 +1,4 @@
+# Core's statement keys: the public keys whose signature an approval needs (native/PROTOCOL.md,
+# "approve"). One P-256 point per line, base64 X9.63 (65 bytes, starting 0x04); two during a
+# rotation. Every helper pins these at build time, so a change here is reviewed and released under a
+# signed tag. Empty until core has its key: a helper built from an empty list approves nothing.

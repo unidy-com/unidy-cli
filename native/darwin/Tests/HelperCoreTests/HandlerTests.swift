@@ -302,3 +302,13 @@ func refusesAStatementThatIsNotOneLineOfPlainText(text: String) {
   #expect(f.ask(["id": 4, "op": "approval.delete", "name": "mcp.approval"])["ok"] as? Bool == true)
   #expect(f.items.items.isEmpty)
 }
+
+@Test func saysWhetherItCanApprove() {
+  #expect(Fixture().ask(["id": 1, "op": "hello"])["approvals"] as? Bool == true)
+  var none = Fixture()
+  none.statementKeys = []
+  #expect(none.ask(["id": 1, "op": "hello"])["approvals"] as? Bool == false)
+  var locked = Fixture()
+  locked.keychain = false
+  #expect(locked.ask(["id": 1, "op": "hello"])["approvals"] as? Bool == false)
+}
