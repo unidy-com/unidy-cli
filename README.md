@@ -71,6 +71,20 @@ so when run.
 - **It runs as your own user**, never as root, unless you add `--allow-root`.
 - **Nothing leaves your computer but your requests to Unidy**, and `version --check`'s question to
   the npm registry. No telemetry. `unidy` never updates itself: it tells you the command to run.
+- **Its helper is checked before each run.** The keychain, the key, Touch ID and the clipboard are
+  reached through a small signed helper for your system (`native/`), installed with `unidy`.
+  `unidy` runs it only when every one of its files matches the SHA-256 published with this
+  version.
+
+**What this cannot stop.** Another user on the computer is shut out completely: the keychain
+belongs to each user. Malware running as the same user can still run `unidy` itself or its helper,
+as with any command line tool (gh, gcloud). What it cannot do:
+
+- take the session elsewhere: the token is bound to a key that cannot be exported, in the Secure
+  Enclave on a Mac that has one;
+- reach a password or code without a Touch ID prompt.
+
+The helper signs; it never exports the key.
 
 To report a security problem, see [SECURITY.md](SECURITY.md).
 
@@ -81,20 +95,24 @@ npm ci            # installs the development tools; .npmrc runs no install scrip
 npm test          # the whole suite (vitest)
 npm run typecheck
 npm run build     # dist/
+npm run helper:dev  # on a Mac: builds the helper and links it, so unidy uses it (native/README.md)
 ```
 
 Run `npm test` and `npm run typecheck` before every push; both must pass. CI
 (`.github/workflows/ci.yml`) runs them again on every push and pull request, with the
-supply-chain checks: `npm audit`, `npm audit signatures`, `check:install-scripts` (installing the packed package would
-run no script), `check:reproducible` (two builds give the same tarball, byte for byte) and secret
-scanning with gitleaks.
+supply-chain checks: `npm audit`, `npm audit signatures`, `check:install-scripts` (installing the
+packed package would run no script), `check:reproducible` (two builds give the same tarball, byte
+for byte), secret scanning with gitleaks, and the macOS helper's `swift test` and builds.
 
 Rules the tests hold:
 
-- no dependency at run time: only Node's own library; every development tool pinned exactly, and
-  `npm-shrinkwrap.json` published so an install gets exactly the tested tree;
-- no install script; the package publishes only `dist/**/*.js`, the shrinkwrap, this README and
-  the licence;
+- no dependency at run time but its own helpers, at its own version: only Node's own library;
+  every development tool pinned exactly, and `npm-shrinkwrap.json` published so an install gets
+  exactly the tested tree;
+- no install script, in `@unidy/cli` or any helper package; the package publishes only
+  `dist/**/*.js`, `helpers.json`, the shrinkwrap, this README and the licence;
+- a helper runs only when every file of its package matches its pin, none was added, and none is
+  writable by others; it starts with no argument and an empty environment;
 - no option takes a secret, nothing reads the environment, and `--yes` exists only on commands
   that change something, never under `unidy mcp`;
 - every text a person reads is in the catalog, `src/texts/en.ts`, used by its literal key. The
@@ -109,16 +127,24 @@ whether it adds an install script or a native build. Actions are pinned by commi
 
 ## Releases
 
-Published to npm as `@unidy/cli` by `.github/workflows/release.yml`, from a signed, annotated tag
-`vX.Y.Z` on `main` that matches `package.json`'s version. The tag's message is the release notes,
-and names every security fix.
+Published to npm as `@unidy/cli` and its helpers `@unidy/cli-<os>-<cpu>` by
+`.github/workflows/release.yml`, from a signed, annotated tag `vX.Y.Z` on `main` that matches
+`package.json`'s version. The tag's message is the release notes, and names every security fix.
 
-1. `build` checks the tag, runs the checks, packs the tarball and writes its SHA-256. It has no
+1. `check` checks the tag, and runs the tests and the static checks.
+2. `helper-darwin` builds the macOS helper for each architecture, signs it with Developer ID,
+   notarizes it and packs it with the SHA-256 of each file. It runs in the `signing` environment,
+   the only job with the Apple secrets.
+3. `build` pins the helpers into `@unidy/cli` (`helpers.json`, `optionalDependencies`, and
+   `npm-shrinkwrap.json` with each tarball's integrity), checks that installing runs no script,
+   packs everything and writes `SHA256SUMS`. Its output is the SHA-256 of `SHA256SUMS`. It has no
    publishing rights.
-2. `sbom` writes the CycloneDX SBOM on its own runner; the tarball never passes through it.
-3. `publish` runs in the `npm` environment and publishes the tarball from `build` with npm trusted
+4. `sbom` writes the CycloneDX SBOM on its own runner; no tarball that is published passes through
+   it.
+5. `publish` runs in the `npm` environment, checks `SHA256SUMS` against `build`'s output and every
+   tarball against `SHA256SUMS`, then publishes the helpers and `@unidy/cli` with npm trusted
    publishing (OIDC, no npm token exists) and provenance. It runs only npm, 11.5.1 or later.
-4. `github` creates the GitHub release with the tarball, `SHA256SUMS` and `sbom.cdx.json`.
+6. `github` creates the GitHub release with every tarball, `SHA256SUMS` and `sbom.cdx.json`.
 
 Running it: `unidy` is a command on the person's own computer, not a service. It has no server,
 container or logs of its own, and holds no secret of Unidy's; a person's session lives in their

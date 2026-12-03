@@ -18,6 +18,7 @@
   },
   "files": [
     "dist/**/*.js",
+    "helpers.json",
     "npm-shrinkwrap.json"
   ],
   "engines": {
@@ -32,7 +33,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "check:install-scripts": "node scripts/check-install-scripts.mjs",
-    "check:reproducible": "node scripts/check-reproducible.mjs"
+    "check:reproducible": "node scripts/check-reproducible.mjs",
+    "helper:dev": "node scripts/helper-dev.mjs",
+    "helper:dev:clean": "node scripts/helper-dev.mjs clean"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

@@ -2,3 +2,6 @@ node_modules/
 dist/
 *.tgz
 sbom.cdx.json
+helpers.json
+native/.dev/
+native/darwin/.build/

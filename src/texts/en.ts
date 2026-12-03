@@ -58,6 +58,10 @@ export const en = {
   'root.refused':
     'Run unidy as your own user: your keychain and your sign-in belong to you. To run it as root anyway, add --allow-root.',
   'command.coming': '`{command}` comes in a later version of unidy.',
+  'helper.missing':
+    'unidy reaches your keychain through its helper for this computer ({platform}). To add it, install unidy again with: npm install -g @unidy/cli',
+  'helper.mismatch':
+    'unidy runs only the helper it was published with, and {file} differs from it. To restore it, install unidy again with: npm install -g @unidy/cli',
   'error.unexpected': 'Something went wrong: {message}',
 
   'version.current': 'unidy {version}',
