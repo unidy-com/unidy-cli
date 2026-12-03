@@ -47,19 +47,27 @@ unidy version [--check]         Show the version, and whether a newer one exists
 never its content. A change asks you first ("Share Lease 2026 with Joseph? [y/N]") unless you add
 `--yes` in your own terminal.
 
-In this version, `help` and `version` work; the other commands come in the next versions and say
-so when run.
+`unidy` speaks English, Spanish or Catalan, following your system's language.
+
+In this version, `login`, `logout`, `whoami`, `mcp login`, `mcp logout`, `help` and `version`
+work; the other commands come in the next versions and say so when run.
 
 ## How it keeps your Unidy safe
 
 - **Signing in** opens id.unidy.com in your browser, where you sign in with your second step and
   type the code your terminal shows. The link never fills in the code, so a code someone else sends
-  you is useless to them.
+  you is useless to them. Signing in again renews the session and ends the earlier one.
 - **Your session stays in your computer's keychain** (the Mac's Keychain, Windows' Credential
   Manager, Linux's Secret Service), never in a file, and is bound to a key that never leaves the
   computer: in the Secure Enclave on a Mac and in the TPM on Windows. Without a keychain, `unidy`
   does not sign in. On Linux the key is kept in software, in your keyring: `unidy login` says so
   and asks for your yes, and that sign-in lasts 30 days.
+- **Every request proves it comes from your computer**: it carries a short proof signed by that
+  key for that one request (DPoP, RFC 9449), so a token copied from anywhere is useless alone.
+  `unidy` accepts only tokens bound to the key. `unidy logout` ends the session at Unidy, then
+  removes it and its key from the computer; if Unidy does not answer, it says that only this
+  computer forgot it. The one thing `unidy` writes outside the keychain is `~/.unidy`, an empty
+  folder that lets one `unidy` at a time renew the session.
 - **Codes and passwords**, on a Mac and on Windows, open only after your computer's own check
   (Touch ID, Windows Hello or your password) and go to the clipboard, kept out of clipboard
   history and off your other devices, and cleared after a few seconds. `--print` shows one on the
@@ -150,6 +158,13 @@ for byte), secret scanning with gitleaks, the macOS helper's `swift test` and bu
 Windows and Linux helper's tests, lints, dependency checks (`native/rust/audit.sh`: `cargo deny`
 and `cargo audit`) and builds, each built twice to the same file.
 
+The sign-in is tested against a stand-in for Unidy (`test/fake-identity.ts`) that checks every
+proof as Unidy does, and a computer in memory with real P-256 keys (`test/memory-helper.ts`).
+What `unidy` asks of id.unidy.com: `POST /oauth2/device/auth` (RFC 8628, as the public client
+`unidy-cli`, or `unidy-cli-agent` for `unidy mcp`, with the computer's name, its platform, whether
+its key is in hardware and, on a Mac, the approval key's public half), `POST /oauth2/token`,
+`POST /oauth2/revoke` (RFC 7009) and `GET /cli/session`.
+
 Rules the tests hold:
 
 - no dependency at run time but its own helpers, at its own version: only Node's own library;
@@ -163,7 +178,15 @@ Rules the tests hold:
   nothing);
 - no option takes a secret, nothing else reads the environment, and `--yes` exists only on
   commands that change something, never under `unidy mcp`;
-- every text a person reads is in the catalog, `src/texts/en.ts`, used by its literal key. The
+- every request to Unidy carries a proof by the session's key, only a token bound to that key is
+  kept, and a sign-in is removed from the computer only when Unidy says it ended, never because
+  Unidy was busy or unreachable;
+- a link that carries the code is never shown, and what Unidy answers (a name, a computer) is
+  printed without control characters;
+- every command that starts the helper first asks it who runs it: an administrator only with
+  `--allow-root`, a service account never;
+- every text a person reads is in the catalogs, `src/texts/en.ts`, `es.ts` and `ca.ts`, each
+  written in its language with the same keys and placeholders, used by its literal key. The
   exceptions, in English outside the catalog: the `--debug` lines, the messages of the scripts in
   `scripts/`, and what `unidy mcp` tells the model (tool descriptions, errors), which the person
   reads only through their agent. The words of an approval are core's, in the person's language;

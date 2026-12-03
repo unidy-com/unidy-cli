@@ -20,9 +20,9 @@ export function help(path: readonly Command[]): Result {
 function usageOf(path: readonly Command[]): string {
   const command = path[path.length - 1] as Command;
   const words = path.map((c) => c.name);
-  if (command.subcommands !== undefined) words.push('<command>');
+  if (command.subcommands !== undefined) words.push(`<${text('word.command')}>`);
   for (const p of command.positionals ?? []) words.push(p.required ? `<${p.name}>` : `[${p.name}]`);
-  words.push('[options]');
+  words.push(`[${text('word.options')}]`);
   return words.join(' ');
 }
 

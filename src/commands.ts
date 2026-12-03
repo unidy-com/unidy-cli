@@ -1,4 +1,8 @@
+import { login } from './commands/login.ts';
+import { logout } from './commands/logout.ts';
 import { version } from './commands/version.ts';
+import { whoami } from './commands/whoami.ts';
+import { AGENT, CLI } from './session/profile.ts';
 import { text } from './text.ts';
 import type { Command, OptionSpec } from './types.ts';
 
@@ -24,13 +28,13 @@ export function commandTree(): Command {
     name: 'unidy',
     summary: text('help.title'),
     subcommands: [
-      { name: 'login', summary: text('cmd.login') },
-      { name: 'logout', summary: text('cmd.logout') },
-      { name: 'whoami', summary: text('cmd.whoami') },
+      { name: 'login', summary: text('cmd.login'), run: login(CLI) },
+      { name: 'logout', summary: text('cmd.logout'), run: logout(CLI) },
+      { name: 'whoami', summary: text('cmd.whoami'), run: whoami(CLI) },
       {
         name: 'code',
         summary: text('cmd.code'),
-        positionals: [{ name: 'site', required: true }],
+        positionals: [{ name: text('arg.site'), required: true }],
         options: reveal,
       },
       {
@@ -40,7 +44,7 @@ export function commandTree(): Command {
           {
             name: 'get',
             summary: text('cmd.password.get'),
-            positionals: [{ name: 'name', required: false }],
+            positionals: [{ name: text('arg.name'), required: false }],
             options: reveal,
           },
         ],
@@ -50,8 +54,8 @@ export function commandTree(): Command {
         summary: text('cmd.documents'),
         subcommands: [
           { name: 'list', summary: text('cmd.documents.list') },
-          { name: 'get', summary: text('cmd.documents.get'), positionals: [{ name: 'document', required: true }] },
-          { name: 'add', summary: text('cmd.documents.add'), positionals: [{ name: 'file', required: true }] },
+          { name: 'get', summary: text('cmd.documents.get'), positionals: [{ name: text('arg.document'), required: true }] },
+          { name: 'add', summary: text('cmd.documents.add'), positionals: [{ name: text('arg.file'), required: true }] },
         ],
       },
       {
@@ -61,11 +65,11 @@ export function commandTree(): Command {
           {
             name: 'document',
             summary: text('cmd.share.document'),
-            positionals: [{ name: 'document', required: true }],
-            options: [{ name: 'with', type: 'string', value: 'person', summary: text('opt.with') }, yes],
+            positionals: [{ name: text('arg.document'), required: true }],
+            options: [{ name: 'with', type: 'string', value: text('arg.person'), summary: text('opt.with') }, yes],
           },
           { name: 'list', summary: text('cmd.share.list') },
-          { name: 'end', summary: text('cmd.share.end'), positionals: [{ name: 'share', required: true }], options: [yes] },
+          { name: 'end', summary: text('cmd.share.end'), positionals: [{ name: text('arg.share'), required: true }], options: [yes] },
         ],
       },
       {
@@ -74,7 +78,7 @@ export function commandTree(): Command {
         subcommands: [
           { name: 'list', summary: text('cmd.contacts.list') },
           { name: 'add', summary: text('cmd.contacts.add'), options: [yes] },
-          { name: 'update', summary: text('cmd.contacts.update'), positionals: [{ name: 'contact', required: true }], options: [yes] },
+          { name: 'update', summary: text('cmd.contacts.update'), positionals: [{ name: text('arg.contact'), required: true }], options: [yes] },
         ],
       },
       {
@@ -82,7 +86,7 @@ export function commandTree(): Command {
         summary: text('cmd.card'),
         subcommands: [
           { name: 'list', summary: text('cmd.card.list') },
-          { name: 'show', summary: text('cmd.card.show'), positionals: [{ name: 'card', required: true }] },
+          { name: 'show', summary: text('cmd.card.show'), positionals: [{ name: text('arg.card'), required: true }] },
         ],
       },
       {
@@ -98,8 +102,8 @@ export function commandTree(): Command {
         name: 'mcp',
         summary: text('cmd.mcp'),
         subcommands: [
-          { name: 'login', summary: text('cmd.mcp.login') },
-          { name: 'logout', summary: text('cmd.mcp.logout') },
+          { name: 'login', summary: text('cmd.mcp.login'), run: login(AGENT) },
+          { name: 'logout', summary: text('cmd.mcp.logout'), run: logout(AGENT) },
         ],
       },
       {

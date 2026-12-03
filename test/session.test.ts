@@ -1,0 +1,429 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { commandTree } from '../src/commands.ts';
+import { EXIT_FAILED, EXIT_OK, run } from '../src/main.ts';
+import { AGENT, CLI } from '../src/session/profile.ts';
+import type { Command } from '../src/types.ts';
+import { capture, type Options } from './deps.ts';
+import { FakeIdentity } from './fake-identity.ts';
+import { jwkOf, LINUX, MAC, MemoryComputer, WINDOWS, type Computer } from './memory-helper.ts';
+
+// A person, a computer and Unidy: time moves only when unidy waits.
+function world(computer: Computer = MAC, options: Options = {}) {
+  let nowMs = Date.UTC(2026, 11, 2, 10, 0, 0);
+  const now = (): number => nowMs;
+  const id = new FakeIdentity(now);
+  const mac = new MemoryComputer(computer);
+  const stateDir = mkdtempSync(join(tmpdir(), 'unidy-state-'));
+  // What the person does while unidy waits, one entry per wait.
+  const meanwhile: (() => void)[] = [];
+  const waits: number[] = [];
+  const clock = {
+    now,
+    sleep: async (ms: number) => {
+      waits.push(ms);
+      nowMs += ms;
+      meanwhile.shift()?.();
+    },
+  };
+  const unidy = async (argv: string[], more: Options = {}) => {
+    const c = capture({ fetch: id.fetch, helper: mac.open, clock, stateDir, ...options, ...more });
+    const exit = await run(argv, c.deps);
+    return { exit, out: c.out, err: c.err };
+  };
+  const signIn = async (argv: string[] = ['login'], more: Options = {}) => {
+    meanwhile.push(() => id.allow());
+    return unidy(argv, more);
+  };
+  return { id, mac, unidy, signIn, meanwhile, waits, pass: (ms: number) => (nowMs += ms) };
+}
+
+describe('unidy login (L1, L2, L4)', () => {
+  it('shows the link and the code to type, then keeps the sign-in once the page allows it', async () => {
+    const w = world();
+    const { exit, out, err } = await w.signIn();
+    expect(err).toEqual([]);
+    expect(exit).toBe(EXIT_OK);
+    expect(out).toEqual([
+      'Open https://id.unidy.com/device in your browser and sign in with your second step.',
+      'Then type this code there: BCDF-GHJK',
+      'Type it only because you ran this command yourself, just now. Unidy never sends you a code to type.',
+      'Waiting for you to allow it there. The code works for 5 minutes.',
+      'You are signed in as Ana Torres (ana.torres).',
+      "Your sign-in stays in this computer's keychain. To end it, run `unidy logout`.",
+    ]);
+  });
+
+  it('never shows a link that carries the code', async () => {
+    const w = world();
+    const { out } = await w.signIn();
+    expect(out.join('\n')).not.toContain('user_code=');
+    const json = await world().signIn(['login', '--json']);
+    expect(json.out.join('\n')).not.toContain('user_code=');
+    expect(JSON.parse(json.out[0] as string)).toEqual({ verification_uri: 'https://id.unidy.com/device', user_code: 'BCDF-GHJK', expires_in: 300 });
+    expect(JSON.parse(json.out[1] as string)).toEqual({ signed_in: true, unidy_id: 'ana.torres', name: 'Ana Torres', key: 'hardware' });
+  });
+
+  it('asks as the public client of the command line, for its scopes, naming the computer', async () => {
+    const w = world();
+    await w.signIn();
+    const start = w.id.seen[0];
+    expect(start?.path).toBe('/oauth2/device/auth');
+    expect(start?.form).toMatchObject({ client_id: 'unidy-cli', scope: CLI.scopes.join(' '), device_name: 'ana-laptop', device_platform: 'darwin', key_hardware: 'true' });
+    expect(Object.keys(start?.form ?? {})).not.toContain('client_secret');
+    for (const never of ['passwords', 'codes', 'staff', 'account', 'kit', 'payments', 'pin']) expect(CLI.scopes.join(' ')).not.toContain(never);
+  });
+
+  it('asks at the pace the service sets, and slower when told', async () => {
+    const w = world();
+    w.id.slowDownOnce = true;
+    w.meanwhile.push(() => undefined, () => undefined, () => w.id.allow());
+    expect((await w.unidy(['login'])).exit).toBe(EXIT_OK);
+    // 5 s, told to slow down, then 10 s each time until the page allows it.
+    expect(w.waits).toEqual([5000, 10000, 10000]);
+  });
+
+  it('keeps nothing when the page denies it, the code ends or Unidy does not answer', async () => {
+    const denied = world();
+    denied.meanwhile.push(() => denied.id.deny());
+    expect((await denied.unidy(['login'])).err).toEqual(['The page did not allow the sign-in, so nothing was kept on this computer.']);
+
+    const expired = world();
+    expired.id.expiresIn = 12;
+    expect((await expired.unidy(['login'])).err).toEqual(['The code ended before the page allowed it. Run the command again for a new one.']);
+
+    const down = world();
+    down.id.down = true;
+    const { exit, err } = await down.unidy(['login']);
+    expect(exit).toBe(EXIT_FAILED);
+    expect(err).toEqual(['Unidy did not answer, so you are not signed in yet. Check your connection and run the command again.']);
+
+    for (const w of [denied, expired, down]) {
+      expect(w.mac.items.size).toBe(0);
+      expect(w.mac.keys.size).toBe(0);
+    }
+  });
+
+  it('shows only a code and a link that are what they must be', async () => {
+    const elsewhere = world();
+    elsewhere.id.verificationUri = 'https://id.unidy.com.evil.example/device';
+    expect((await elsewhere.unidy(['login'])).out).toEqual([]);
+    const odd = world();
+    odd.id.userCode = '\u001b[2JBCDF';
+    const { out, err } = await odd.unidy(['login']);
+    expect(out).toEqual([]);
+    expect(err).toEqual(['Unidy did not answer, so you are not signed in yet. Check your connection and run the command again.']);
+    expect(odd.mac.keys.size).toBe(0);
+  });
+
+  it('prints what Unidy answers without its control characters', async () => {
+    const w = world();
+    w.id.person = { unidy_id: 'ana.torres', name: 'Ana\u001b[31m Torres‮\n' };
+    const { out } = await w.signIn();
+    expect(out[4]).toBe('You are signed in as Ana [31m Torres (ana.torres).');
+  });
+});
+
+describe('where the sign-in is kept (T1, T2)', () => {
+  it('keeps it in the keychain only, bound to a key made for it', async () => {
+    const w = world();
+    await w.signIn();
+    expect([...w.mac.items.keys()]).toEqual(['session']);
+    const kept = w.mac.kept() as { key: string; jwk: object; hardware: boolean; refreshToken: string };
+    expect(kept.key).toMatch(/^key\.[0-9a-f]{12}$/);
+    expect([...w.mac.keys.keys()]).toEqual([kept.key]);
+    expect(kept.jwk).toEqual(jwkOf(w.mac.keys.get(kept.key) as never));
+    expect(kept.refreshToken).toBe(w.id.grants[0]?.refreshTokens.at(-1));
+  });
+
+  it('refuses to sign in where no keychain answers, before asking Unidy anything', async () => {
+    const w = world({ ...LINUX, keychain: false });
+    const { exit, err } = await w.unidy(['login'], { answers: ['yes'] });
+    expect(exit).toBe(EXIT_FAILED);
+    expect(err[0]).toContain("unidy keeps your sign-in in your computer's keychain, never in a file.");
+    expect(w.id.seen).toEqual([]);
+  });
+
+  it('proves every request with the key: the token alone gets nothing', async () => {
+    const w = world();
+    await w.signIn();
+    expect(w.id.seen.map((s) => s.path)).toEqual(['/oauth2/device/auth', '/oauth2/token', '/cli/session']);
+    for (const s of w.id.seen) expect(s.headers.dpop).toBeDefined();
+    const api = w.id.seen[2];
+    expect(api?.headers.authorization).toMatch(/^DPoP /);
+    expect(typeof api?.proof.ath).toBe('string');
+    // The same token, sent from elsewhere without a proof by the key, is refused.
+    const stolen = await w.id.fetch('https://id.unidy.com/cli/session', { headers: { authorization: api?.headers.authorization as string } });
+    expect(stolen.status).toBe(400);
+  });
+
+  it('takes only a token bound to the key, never a bearer token', async () => {
+    const w = world();
+    w.id.tokenType = 'Bearer';
+    const { exit } = await w.signIn();
+    expect(exit).toBe(EXIT_FAILED);
+    expect(w.mac.items.size).toBe(0);
+    expect(w.mac.keys.size).toBe(0);
+    // It stops there, without asking again.
+    expect(w.waits).toHaveLength(1);
+  });
+
+  it("puts the service's nonce in its proofs when asked", async () => {
+    const w = world();
+    w.id.requireNonce = 'n-1';
+    expect((await w.signIn()).exit).toBe(EXIT_OK);
+    expect(w.id.seen.every((s) => s.proof.nonce === 'n-1')).toBe(true);
+  });
+
+  it('asks for a yes before keeping a software key on Linux, before anything is made', async () => {
+    const question = 'This computer keeps the key that guards your sign-in in your keyring, in software';
+    const yes = world(LINUX);
+    const said = await yes.signIn(['login'], { answers: ['Yes'] });
+    expect(said.err[0]).toContain(question);
+    expect(said.exit).toBe(EXIT_OK);
+    expect(yes.id.seen[0]?.form.key_hardware).toBe('false');
+
+    for (const answer of ['y', '', 'no', 'yes please']) {
+      const no = world(LINUX);
+      const refused = await no.unidy(['login'], { answers: [answer] });
+      expect(refused.err.slice(1), answer).toEqual(['Nothing was kept on this computer. Run the command again when you want to sign in.']);
+      expect(no.id.seen).toEqual([]);
+      expect(no.mac.asked).toEqual(['hello']);
+    }
+
+    const script = world(LINUX);
+    expect((await script.unidy(['login'])).err).toEqual(['Run this in a terminal, where you can answer its question about the key on this computer.']);
+    expect(script.mac.keys.size).toBe(0);
+
+    const tpm = world(WINDOWS);
+    expect((await tpm.signIn()).out[0]).toContain('Open https://id.unidy.com/device');
+    const oldMac = world({ ...MAC, hardwareKeys: false });
+    expect((await oldMac.signIn()).out[0]).toContain('Open https://id.unidy.com/device');
+  });
+
+  it('takes the yes in the language it asked in, with or without its accent', async () => {
+    for (const answer of ['sí', 'si', 'SÍ']) {
+      const w = world(LINUX);
+      const { err, exit } = await w.signIn(['login'], { answers: [answer], locale: 'es-ES' });
+      expect(err[0]).toContain('escribe sí: ');
+      expect(exit, answer).toBe(EXIT_OK);
+    }
+    const w = world(LINUX);
+    expect((await w.unidy(['login'], { answers: ['yes'], locale: 'ca-ES' })).exit).toBe(EXIT_FAILED);
+  });
+
+  it('registers the approval key where the computer approves changes itself, and keeps it across sign-ins', async () => {
+    const w = world();
+    await w.signIn();
+    const sent = JSON.parse(w.id.flows[0]?.form.approval_key as string) as object;
+    expect(sent).toEqual(jwkOf(w.mac.approvalKeys.get('approval') as never));
+    await w.signIn();
+    expect(JSON.parse(w.id.flows[1]?.form.approval_key as string)).toEqual(sent);
+
+    const linux = world(LINUX);
+    await linux.signIn(['login'], { answers: ['yes'] });
+    expect(linux.id.flows[0]?.form.approval_key).toBeUndefined();
+  });
+
+  it('renews by signing in again: the earlier session is ended and its key removed', async () => {
+    const w = world();
+    await w.signIn();
+    const first = (w.mac.kept() as { key: string }).key;
+    await w.signIn();
+    const second = (w.mac.kept() as { key: string }).key;
+    expect(second).not.toBe(first);
+    expect([...w.mac.keys.keys()]).toEqual([second]);
+    expect(w.id.grants.map((g) => g.ended)).toEqual([true, false]);
+  });
+});
+
+describe('using the sign-in (T3, T4, T6)', () => {
+  it('says who is signed in, and where the key lives', async () => {
+    const w = world();
+    await w.signIn();
+    expect((await w.unidy(['whoami'])).out).toEqual([
+      'You are signed in as Ana Torres (ana.torres).',
+      "Signed-in devices lists this computer as “ana-laptop”, with its key in the computer's security chip.",
+    ]);
+    const linux = world(LINUX);
+    await linux.signIn(['login'], { answers: ['yes'] });
+    expect((await linux.unidy(['whoami'])).out[1]).toBe('Signed-in devices lists this computer as “ana-laptop”, with a software key.');
+    expect(JSON.parse((await linux.unidy(['whoami', '--json'])).out.join(''))).toEqual({ unidy_id: 'ana.torres', name: 'Ana Torres', computer: 'ana-laptop', key: 'software' });
+  });
+
+  it('says how to sign in when there is no sign-in', async () => {
+    const w = world();
+    const { exit, err } = await w.unidy(['whoami']);
+    expect(exit).toBe(EXIT_FAILED);
+    expect(err).toEqual(['Sign in first with `unidy login`.']);
+  });
+
+  it('uses the access token while it lasts, then renews it, each refresh token once', async () => {
+    const w = world();
+    await w.signIn();
+    await w.unidy(['whoami']);
+    expect(w.id.seen.filter((s) => s.form.grant_type === 'refresh_token')).toHaveLength(0);
+    w.pass(11 * 60_000);
+    expect((await w.unidy(['whoami'])).exit).toBe(EXIT_OK);
+    w.pass(11 * 60_000);
+    expect((await w.unidy(['whoami'])).exit).toBe(EXIT_OK);
+    const refreshes = w.id.seen.filter((s) => s.form.grant_type === 'refresh_token').map((s) => s.form.refresh_token);
+    expect(refreshes).toEqual(w.id.grants[0]?.refreshTokens.slice(0, 2));
+    expect((w.mac.kept() as { refreshToken: string }).refreshToken).toBe(w.id.grants[0]?.refreshTokens.at(-1));
+  });
+
+  it('renews once when several unidy run at the same moment', async () => {
+    const w = world();
+    await w.signIn();
+    w.pass(11 * 60_000);
+    const all = await Promise.all([w.unidy(['whoami']), w.unidy(['whoami']), w.unidy(['whoami'])]);
+    expect(all.map((r) => r.exit)).toEqual([EXIT_OK, EXIT_OK, EXIT_OK]);
+    expect(w.id.seen.filter((s) => s.form.grant_type === 'refresh_token')).toHaveLength(1);
+    expect(w.id.grants[0]?.ended).toBe(false);
+  });
+
+  it('removes a sign-in that Unidy ended, and says how to sign in again', async () => {
+    for (const afterMs of [0, 11 * 60_000]) {
+      const w = world();
+      await w.signIn();
+      w.pass(afterMs);
+      w.id.end();
+      const { exit, err } = await w.unidy(['whoami']);
+      expect(exit).toBe(EXIT_FAILED);
+      expect(err).toEqual(['Your sign-in on this computer ended. Sign in again with `unidy login`.']);
+      expect(w.mac.items.size).toBe(0);
+      expect(w.mac.keys.size).toBe(0);
+    }
+  });
+
+  it('keeps the sign-in when Unidy is busy, failing, or refuses a token it just gave', async () => {
+    for (const fails of [{ status: 429, error: 'rate_limited' }, { status: 503, error: 'server_error' }, { status: 400, error: 'invalid_request' }]) {
+      const w = world();
+      await w.signIn();
+      w.pass(11 * 60_000);
+      w.id.refreshFails = fails;
+      expect((await w.unidy(['whoami'])).err, fails.error).toEqual(['Unidy did not answer. Check your connection and try again.']);
+      w.id.refreshFails = undefined;
+      expect((await w.unidy(['whoami'])).exit).toBe(EXIT_OK);
+    }
+    const w = world();
+    await w.signIn();
+    w.id.apiStatus = 401;
+    expect((await w.unidy(['whoami'])).err).toEqual(["Unidy did not accept this computer's sign-in just now. Try again in a moment, or sign in again with `unidy login`."]);
+    w.id.apiStatus = undefined;
+    expect((await w.unidy(['whoami'])).exit).toBe(EXIT_OK);
+  });
+
+  it('prints no token, code or key with --debug', async () => {
+    const w = world();
+    const login = await w.signIn(['login', '--debug']);
+    w.pass(11 * 60_000);
+    const later = await w.unidy(['whoami', '--debug']);
+    const shown = [...login.out, ...login.err, ...later.out, ...later.err].join('\n');
+    expect(shown).toContain('/oauth2/token');
+    const grant = w.id.grants[0];
+    for (const secret of [...(grant?.refreshTokens ?? []), ...(grant?.accessTokens.keys() ?? []), w.id.flows[0]?.deviceCode as string]) expect(shown).not.toContain(secret);
+  });
+
+  it('keeps the sign-in when Unidy only fails to answer', async () => {
+    const w = world();
+    await w.signIn();
+    w.pass(11 * 60_000);
+    w.id.down = true;
+    expect((await w.unidy(['whoami'])).err).toEqual(['Unidy did not answer. Check your connection and try again.']);
+    expect(w.mac.items.size).toBe(1);
+    w.id.down = false;
+    expect((await w.unidy(['whoami'])).exit).toBe(EXIT_OK);
+  });
+});
+
+describe('unidy logout (T5)', () => {
+  it('ends the session at Unidy, then removes it, its key and the approval key', async () => {
+    const w = world();
+    await w.signIn();
+    const { exit, out } = await w.unidy(['logout']);
+    expect(exit).toBe(EXIT_OK);
+    expect(out).toEqual(['You are signed out, and nothing of your sign-in is left on this computer.']);
+    expect(w.id.grants[0]?.ended).toBe(true);
+    expect([w.mac.items.size, w.mac.keys.size, w.mac.approvalKeys.size]).toEqual([0, 0, 0]);
+    expect((await w.unidy(['logout'])).out).toEqual(['No sign-in is kept on this computer.']);
+  });
+
+  it('says so when only this computer forgot it', async () => {
+    const w = world();
+    await w.signIn();
+    w.id.down = true;
+    const { exit, err } = await w.unidy(['logout']);
+    expect(exit).toBe(EXIT_FAILED);
+    expect(err[0]).toContain('Your sign-in is removed from this computer. Unidy did not answer to end it there too');
+    expect(w.id.grants[0]?.ended).toBe(false);
+    expect([w.mac.items.size, w.mac.keys.size, w.mac.approvalKeys.size]).toEqual([0, 0, 0]);
+  });
+});
+
+describe("the AI agents' own sign-in (A1)", () => {
+  it('is apart from unidy\'s, narrower, and reached by a helper limited to its names', async () => {
+    const w = world();
+    await w.signIn();
+    const { out } = await w.signIn(['mcp', 'login']);
+    expect(out.slice(-2)).toEqual([
+      'The AI agents on this computer are signed in as Ana Torres (ana.torres), apart from unidy itself.',
+      'They read what `unidy mcp` offers, and you approve each change. To end it, run `unidy mcp logout`.',
+    ]);
+    expect([...w.mac.items.keys()].sort()).toEqual(['mcp.session', 'session']);
+    expect([...w.mac.approvalKeys.keys()].sort()).toEqual(['approval', 'mcp.approval']);
+    const agent = w.id.flows[1];
+    expect(agent?.clientId).toBe('unidy-cli-agent');
+    expect(agent?.scope).toBe(AGENT.scopes.join(' '));
+    for (const scope of AGENT.scopes) expect(CLI.scopes).toContain(scope);
+    for (const never of ['details.write', 'shares.end', 'shares.read']) expect(AGENT.scopes).not.toContain(never);
+    // Its helper was restricted before anything else.
+    const run = w.mac.asked.slice(w.mac.asked.lastIndexOf('hello'));
+    expect(run.slice(0, 2)).toEqual(['hello', 'restrict']);
+
+    expect((await w.unidy(['mcp', 'logout'])).out).toEqual(['The AI agents on this computer are signed out, and nothing of their sign-in is left here.']);
+    expect([...w.mac.items.keys()]).toEqual(['session']);
+    expect([...w.mac.approvalKeys.keys()]).toEqual(['approval']);
+    expect(w.id.grants.map((g) => g.ended)).toEqual([false, true]);
+  });
+});
+
+describe('who runs unidy (D7)', () => {
+  function walk(command: Command, path: string[] = []): { argv: string[]; command: Command }[] {
+    return [{ argv: path, command }, ...(command.subcommands ?? []).flatMap((c) => walk(c, [...path, c.name]))];
+  }
+  // Every command that reaches the helper today; `version` and `help` never start it.
+  const withHelper = walk(commandTree()).filter(({ command, argv }) => command.run !== undefined && argv[0] !== 'version');
+
+  it('refuses an administrator unless told, and a service account always, in every command that starts the helper', async () => {
+    expect(withHelper.map(({ argv }) => argv.join(' '))).toEqual(['login', 'logout', 'whoami', 'mcp login', 'mcp logout']);
+    for (const { argv } of withHelper) {
+      const admin = world({ ...WINDOWS, elevated: true }, { uid: undefined });
+      const refused = await admin.unidy(argv);
+      expect(refused.err, argv.join(' ')).toEqual([
+        'Run unidy from a terminal opened as yourself: your keychain and your sign-in belong to you. To run it as administrator anyway, add --allow-root.',
+      ]);
+      expect(admin.mac.asked).toEqual(['hello']);
+      expect(admin.mac.closed).toBe(1);
+      expect(admin.id.seen).toEqual([]);
+
+      const service = world({ ...WINDOWS, serviceAccount: true }, { uid: undefined });
+      expect((await service.unidy([...argv, '--allow-root'])).err, argv.join(' ')).toEqual([
+        'Run unidy as your own user, where your keychain and your sign-in are. A service account has none.',
+      ]);
+      expect(service.mac.asked).toEqual(['hello']);
+    }
+    const told = world({ ...WINDOWS, elevated: true }, { uid: undefined });
+    expect((await told.signIn(['login', '--allow-root'])).exit).toBe(EXIT_OK);
+  });
+
+  it('closes the helper when the command ends', async () => {
+    const w = world();
+    await w.signIn();
+    await w.unidy(['whoami']);
+    expect(w.mac.opened).toBe(2);
+    expect(w.mac.closed).toBe(2);
+  });
+});

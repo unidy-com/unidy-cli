@@ -81,6 +81,31 @@ export class Helper {
     await ignoreMissing(this.channel.call('key.delete', { name }, QUICK_MS));
   }
 
+  // Limits this helper, for as long as it runs, to names under a prefix, and closes its clipboard.
+  async restrict(prefix: string): Promise<void> {
+    await this.channel.call('restrict', { prefix }, QUICK_MS);
+  }
+
+  // The key that approves changes on this computer, made the first time: usable only to approve
+  // a statement Unidy signed, after the computer's own check of the person.
+  async approvalKey(name: string): Promise<PublicKey> {
+    try {
+      return publicKey(await this.channel.call('approval.public', { name }, QUICK_MS));
+    } catch (error) {
+      if (!(error instanceof HelperError && error.code === 'not_found')) throw error;
+      return publicKey(await this.channel.call('approval.create', { name }, QUICK_MS));
+    }
+  }
+
+  async deleteApprovalKey(name: string): Promise<void> {
+    try {
+      await this.channel.call('approval.delete', { name }, QUICK_MS);
+    } catch (error) {
+      // No such key, or a computer that approves nothing itself.
+      if (!(error instanceof HelperError && (error.code === 'not_found' || error.code === 'unavailable'))) throw error;
+    }
+  }
+
   async copySecret(value: Buffer, clearAfterSeconds: number): Promise<void> {
     await this.channel.call('clipboard.copy', { value: consume(value), clearAfterSeconds }, QUICK_MS);
   }

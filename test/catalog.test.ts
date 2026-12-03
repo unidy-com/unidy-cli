@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CATALOGS, language, setLanguage, text } from '../src/text.ts';
 import { en } from '../src/texts/en.ts';
 import { sources } from './source.ts';
 
@@ -20,8 +21,34 @@ describe('the catalog', () => {
     for (const key of Object.keys(en)) expect([...used], key).toContain(key);
   });
 
-  it('has no em dash', () => {
-    for (const [key, value] of Object.entries(en)) expect(value, key).not.toContain('—');
+  it('has no em dash, in any language', () => {
+    for (const catalog of Object.values(CATALOGS)) for (const [key, value] of Object.entries(catalog)) expect(value, key).not.toContain('—');
+  });
+
+  it('says everything in Spanish and in Catalan too, with the same placeholders, commands and options', () => {
+    const fixed = (value: string): string[] => [...value.matchAll(/\{\w+\}|`[^`]*`|--[a-z-]+|npm install -g \S+/g)].map((m) => m[0]).sort();
+    for (const [name, catalog] of Object.entries(CATALOGS)) {
+      expect(Object.keys(catalog), name).toEqual(Object.keys(en));
+      for (const [key, value] of Object.entries(catalog)) expect(fixed(value), `${name} ${key}`).toEqual(fixed(en[key as keyof typeof en]));
+    }
+    // Written, not copied: a text equal to the English one is a name or a code.
+    for (const name of ['es', 'ca'] as const) {
+      const same = Object.entries(CATALOGS[name]).filter(([key, value]) => value === en[key as keyof typeof en]).map(([key]) => key);
+      expect(same, name).toEqual(name === 'ca' ? ['arg.document', 'version.current'] : ['version.current']);
+    }
+  });
+
+  it("speaks the language of the person's system, and English for any other", () => {
+    try {
+      for (const [locale, expected] of [['es-ES', 'es'], ['ca_ES.UTF-8', 'ca'], ['ca', 'ca'], ['ES', 'es'], ['fr-FR', 'en'], ['C', 'en'], ['', 'en']] as const) {
+        setLanguage(locale);
+        expect(language(), locale).toBe(expected);
+      }
+      setLanguage('ca-ES');
+      expect(text('cmd.version')).toBe('Mostra la versió d’unidy.');
+    } finally {
+      setLanguage('en');
+    }
   });
 
   it('writes to the terminal only through the runner and the debug output', () => {
