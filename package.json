@@ -1,0 +1,42 @@
+{
+  "name": "@unidy/cli",
+  "version": "0.1.0",
+  "description": "Unidy on the command line, and for the AI agents on your computer.",
+  "license": "Apache-2.0",
+  "author": "Unidy",
+  "homepage": "https://github.com/unidy-com/unidy-cli#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/unidy-com/unidy-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/unidy-com/unidy-cli/issues"
+  },
+  "type": "module",
+  "bin": {
+    "unidy": "dist/cli.js"
+  },
+  "files": [
+    "dist/**/*.js",
+    "npm-shrinkwrap.json"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "node scripts/clean.mjs && tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check:install-scripts": "node scripts/check-install-scripts.mjs",
+    "check:reproducible": "node scripts/check-reproducible.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

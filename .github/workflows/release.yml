@@ -1,0 +1,121 @@
+# Publishes a release from a signed tag vX.Y.Z on main. Four jobs, so the one that holds the
+# publishing identity runs no third-party code, and the SBOM tool never touches what is published:
+#   build   checks the tag, builds and checks the package, packs it; no publishing rights.
+#   sbom    the CycloneDX SBOM, on its own runner and artifact, never given to publish.
+#   publish npm trusted publishing (OIDC, no npm token) with provenance; runs only npm.
+#   github  the GitHub release, with the tarball, its SHA-256 and the SBOM.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is signed, matches package.json and is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ref=$(gh api "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}")
+          [ "$(echo "$ref" | jq -r .object.type)" = tag ] || { echo "The tag must be annotated and signed."; exit 1; }
+          verified=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/$(echo "$ref" | jq -r .object.sha)" --jq .verification.verified)
+          [ "$verified" = true ] || { echo "The tag's signature is not verified."; exit 1; }
+          [ "v$(jq -r .version package.json)" = "$TAG" ] || { echo "The tag does not match package.json's version."; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "The tagged commit is not on main."; exit 1; }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm audit --audit-level=low
+      - run: npm audit signatures
+      - run: npm run typecheck
+      - run: npm run check:reproducible
+      - run: npm run build
+      - run: npm run check:install-scripts
+      - name: Pack
+        run: |
+          mkdir out
+          npm pack --pack-destination out
+          (cd out && sha256sum *.tgz > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out/
+          if-no-files-found: error
+
+  sbom:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx --yes @cyclonedx/cyclonedx-npm@7.0.1 --omit dev --output-reproducible --output-file sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom.cdx.json
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: npm is 11.5.1 or later, as trusted publishing needs
+        run: |
+          node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm --version)" \
+            || { echo "npm $(npm --version) is older than 11.5.1."; exit 1; }
+      - name: Publish the checked tarball
+        run: |
+          cd out && sha256sum -c SHA256SUMS
+          npm publish ./*.tgz --access public --provenance --ignore-scripts
+
+  github:
+    needs: [publish, sbom]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: out
+      - name: GitHub release with the tarball, its hash and the SBOM
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" out/*.tgz out/SHA256SUMS out/sbom.cdx.json --repo "$GITHUB_REPOSITORY" --title "$TAG" --verify-tag --notes-from-tag
