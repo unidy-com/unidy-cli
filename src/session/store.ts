@@ -1,6 +1,5 @@
 import { HelperError } from '../helper/client.ts';
-import type { Helper } from '../helper/helper.ts';
-import type { Jwk } from './dpop.ts';
+import type { Jwk, Keychain } from './keychain.ts';
 import type { Profile } from './profile.ts';
 
 // A sign-in as this computer keeps it: in the system's keychain, never in a file.
@@ -24,8 +23,8 @@ export function itemName(profile: Profile): string {
   return `${profile.prefix}session`;
 }
 
-export async function load(helper: Helper, profile: Profile): Promise<Kept | undefined> {
-  const raw = await helper.getItem(itemName(profile));
+export async function load(keychain: Keychain, profile: Profile): Promise<Kept | undefined> {
+  const raw = await keychain.getItem(itemName(profile));
   if (raw === undefined) return undefined;
   try {
     const kept = JSON.parse(raw.toString('utf8')) as Partial<Kept>;
@@ -38,21 +37,21 @@ export async function load(helper: Helper, profile: Profile): Promise<Kept | und
   }
 }
 
-export async function save(helper: Helper, profile: Profile, kept: Kept): Promise<void> {
+export async function save(keychain: Keychain, profile: Profile, kept: Kept): Promise<void> {
   try {
-    await helper.setItem(itemName(profile), Buffer.from(JSON.stringify(kept)), { presence: false });
+    await keychain.setItem(itemName(profile), Buffer.from(JSON.stringify(kept)), { presence: false });
   } catch (error) {
     // A keychain with a small limit per item (Windows) keeps what the session needs; the access
     // token is then asked for again when wanted.
     if (!(error instanceof HelperError && error.code === 'bad_request') || kept.accessToken === undefined) throw error;
     const { accessToken: _dropped, accessExpiresAtMs: _expiry, ...needed } = kept;
-    await helper.setItem(itemName(profile), Buffer.from(JSON.stringify(needed)), { presence: false });
+    await keychain.setItem(itemName(profile), Buffer.from(JSON.stringify(needed)), { presence: false });
   }
 }
 
 // Removes the sign-in, its key and its approval key from this computer: nothing of it stays.
-export async function forget(helper: Helper, profile: Profile, kept: Kept | undefined): Promise<void> {
-  await helper.deleteItem(itemName(profile));
-  if (kept !== undefined) await helper.deleteKey(kept.key);
-  await helper.deleteApprovalKey(approvalName(profile));
+export async function forget(keychain: Keychain, profile: Profile, kept: Kept | undefined): Promise<void> {
+  await keychain.deleteItem(itemName(profile));
+  if (kept !== undefined) await keychain.deleteKey(kept.key);
+  await keychain.deleteApprovalKey(approvalName(profile));
 }

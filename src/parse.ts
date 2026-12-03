@@ -31,7 +31,7 @@ export function parse(tree: Command, argv: readonly string[]): Parsed {
   const { values, positionals, tokens } = parseArgs({
     args: rest,
     options: Object.fromEntries(
-      specs.map((s) => [s.name, s.short === undefined ? { type: s.type } : { type: s.type, short: s.short }]),
+      specs.map((s) => [s.name, { type: s.type, ...(s.short === undefined ? {} : { short: s.short }), ...(s.multiple === true ? { multiple: true } : {}) }]),
     ),
     strict: false,
     allowPositionals: true,

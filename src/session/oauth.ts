@@ -1,16 +1,19 @@
-import type { Helper } from '../helper/helper.ts';
 import type { Http } from '../http.ts';
-import { proof, type Jwk } from './dpop.ts';
+import { proof } from './dpop.ts';
+import type { Jwk, Keychain } from './keychain.ts';
 import { ADDRESS, ISSUER, type Profile } from './profile.ts';
 
 const TIMEOUT_MS = 20_000;
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 
 export interface Signer {
-  helper: Helper;
+  keychain: Keychain;
   key: string;
   jwk: Jwk;
 }
+
+// What a request to the API carries: JSON, or a file's bytes.
+export type Body = { json: unknown } | { bytes: Uint8Array; contentType: string };
 
 export interface Clock {
   now(): number;
@@ -129,11 +132,9 @@ export class OAuth {
   }
 
   // A request Unidy's API answers only with the token and a proof made for this very request.
-  async call(signer: Signer, accessToken: string, method: string, path: string, body?: unknown): Promise<Response> {
-    return this.send(signer, method, path, {
-      accessToken,
-      ...(body === undefined ? {} : { body: JSON.stringify(body), contentType: 'application/json' }),
-    });
+  async call(signer: Signer, accessToken: string, method: string, path: string, body?: Body): Promise<Response> {
+    const sent = body === undefined ? {} : 'json' in body ? { body: JSON.stringify(body.json), contentType: 'application/json' } : { body: body.bytes, contentType: body.contentType };
+    return this.send(signer, method, path, { accessToken, ...sent });
   }
 
   private async post(signer: Signer, path: string, form: Record<string, string>): Promise<Record<string, any>> {
@@ -147,10 +148,10 @@ export class OAuth {
     return answer;
   }
 
-  private async send(signer: Signer, method: string, path: string, init: { accessToken?: string; body?: string; contentType?: string }): Promise<Response> {
+  private async send(signer: Signer, method: string, path: string, init: { accessToken?: string; body?: string | Uint8Array; contentType?: string }): Promise<Response> {
     const url = `${ISSUER}${path}`;
     const once = async (): Promise<Response> => {
-      const dpop = await proof(signer.helper, signer.key, signer.jwk, {
+      const dpop = await proof(signer.keychain, signer.key, signer.jwk, {
         method,
         url,
         nowMs: this.clock.now(),

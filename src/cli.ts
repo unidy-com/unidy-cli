@@ -29,6 +29,8 @@ process.exitCode = await run(process.argv.slice(2), {
   now: Date.now,
   sleep: (ms) => sleep(ms),
   hostname,
+  stdin: process.stdin,
+  cwd: process.cwd(),
   stateDir: join(homedir(), '.unidy'),
   locale: Intl.DateTimeFormat().resolvedOptions().locale,
 });

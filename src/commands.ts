@@ -1,5 +1,11 @@
+import { cardList, cardShow } from './commands/card.ts';
+import { contactsAdd, contactsList, contactsUpdate } from './commands/contacts.ts';
+import { detailsShow, detailsUpdate } from './commands/details.ts';
+import { documentsAdd, documentsGet, documentsList } from './commands/documents.ts';
 import { login } from './commands/login.ts';
 import { logout } from './commands/logout.ts';
+import { mcp } from './commands/mcp.ts';
+import { shareDocument, shareEnd, shareList } from './commands/share.ts';
 import { version } from './commands/version.ts';
 import { whoami } from './commands/whoami.ts';
 import { AGENT, CLI } from './session/profile.ts';
@@ -20,6 +26,12 @@ export function globalOptions(): OptionSpec[] {
 // history and in the list of processes. Secrets are read from the terminal, never from here.
 export function commandTree(): Command {
   const yes: OptionSpec = { name: 'yes', type: 'boolean', summary: text('opt.yes') };
+  const several = (name: string, value: string, summary: string): OptionSpec => ({ name, type: 'string', value, summary, multiple: true });
+  const contactFields: OptionSpec[] = [
+    { name: 'name', type: 'string', value: text('arg.name'), summary: text('opt.contactName') },
+    several('phone', text('arg.number'), text('opt.phone')),
+    several('email', text('arg.address'), text('opt.email')),
+  ];
   const reveal: OptionSpec[] = [
     { name: 'print', type: 'boolean', summary: text('opt.print') },
     { name: 'to-pipe', type: 'boolean', summary: text('opt.toPipe') },
@@ -53,9 +65,19 @@ export function commandTree(): Command {
         name: 'documents',
         summary: text('cmd.documents'),
         subcommands: [
-          { name: 'list', summary: text('cmd.documents.list') },
-          { name: 'get', summary: text('cmd.documents.get'), positionals: [{ name: text('arg.document'), required: true }] },
-          { name: 'add', summary: text('cmd.documents.add'), positionals: [{ name: text('arg.file'), required: true }] },
+          { name: 'list', summary: text('cmd.documents.list'), run: documentsList },
+          { name: 'get', summary: text('cmd.documents.get'), positionals: [{ name: text('arg.document'), required: true }], run: documentsGet },
+          {
+            name: 'add',
+            summary: text('cmd.documents.add'),
+            positionals: [{ name: text('arg.file'), required: true }],
+            options: [
+              { name: 'name', type: 'string', value: text('arg.name'), summary: text('opt.documentName') },
+              { name: 'kind', type: 'string', value: text('arg.kind'), summary: text('opt.kind') },
+              yes,
+            ],
+            run: documentsAdd,
+          },
         ],
       },
       {
@@ -66,41 +88,62 @@ export function commandTree(): Command {
             name: 'document',
             summary: text('cmd.share.document'),
             positionals: [{ name: text('arg.document'), required: true }],
-            options: [{ name: 'with', type: 'string', value: text('arg.person'), summary: text('opt.with') }, yes],
+            options: [
+              { name: 'with', type: 'string', value: text('arg.person'), summary: text('opt.with') },
+              { name: 'message', type: 'string', value: text('arg.text'), summary: text('opt.message') },
+              yes,
+            ],
+            run: shareDocument,
           },
-          { name: 'list', summary: text('cmd.share.list') },
-          { name: 'end', summary: text('cmd.share.end'), positionals: [{ name: text('arg.share'), required: true }], options: [yes] },
+          { name: 'list', summary: text('cmd.share.list'), run: shareList },
+          { name: 'end', summary: text('cmd.share.end'), positionals: [{ name: text('arg.share'), required: true }], options: [yes], run: shareEnd },
         ],
       },
       {
         name: 'contacts',
         summary: text('cmd.contacts'),
         subcommands: [
-          { name: 'list', summary: text('cmd.contacts.list') },
-          { name: 'add', summary: text('cmd.contacts.add'), options: [yes] },
-          { name: 'update', summary: text('cmd.contacts.update'), positionals: [{ name: text('arg.contact'), required: true }], options: [yes] },
+          { name: 'list', summary: text('cmd.contacts.list'), positionals: [{ name: text('arg.name'), required: false }], run: contactsList },
+          { name: 'add', summary: text('cmd.contacts.add'), options: [...contactFields, yes], run: contactsAdd },
+          { name: 'update', summary: text('cmd.contacts.update'), positionals: [{ name: text('arg.contact'), required: true }], options: [...contactFields, yes], run: contactsUpdate },
         ],
       },
       {
         name: 'card',
         summary: text('cmd.card'),
         subcommands: [
-          { name: 'list', summary: text('cmd.card.list') },
-          { name: 'show', summary: text('cmd.card.show'), positionals: [{ name: text('arg.card'), required: true }] },
+          { name: 'list', summary: text('cmd.card.list'), run: cardList },
+          { name: 'show', summary: text('cmd.card.show'), positionals: [{ name: text('arg.card'), required: true }], run: cardShow },
         ],
       },
       {
         name: 'details',
         summary: text('cmd.details'),
         subcommands: [
-          { name: 'show', summary: text('cmd.details.show') },
-          { name: 'update', summary: text('cmd.details.update'), options: [yes] },
+          { name: 'show', summary: text('cmd.details.show'), run: detailsShow },
+          {
+            name: 'update',
+            summary: text('cmd.details.update'),
+            options: [
+              { name: 'name', type: 'string', value: text('arg.name'), summary: text('opt.detailsName') },
+              { name: 'birth-date', type: 'string', value: text('arg.date'), summary: text('opt.birthDate') },
+              several('add-phone', text('arg.number'), text('opt.addPhone')),
+              several('remove-phone', text('arg.number'), text('opt.removePhone')),
+              several('add-email', text('arg.address'), text('opt.addEmail')),
+              several('remove-email', text('arg.address'), text('opt.removeEmail')),
+              several('add-address', text('arg.text'), text('opt.addAddress')),
+              several('remove-address', text('arg.text'), text('opt.removeAddress')),
+              yes,
+            ],
+            run: detailsUpdate,
+          },
         ],
       },
       {
         // `unidy mcp` alone serves the agent; it never takes --yes: an agent cannot confirm for you.
         name: 'mcp',
         summary: text('cmd.mcp'),
+        run: mcp,
         subcommands: [
           { name: 'login', summary: text('cmd.mcp.login'), run: login(AGENT) },
           { name: 'logout', summary: text('cmd.mcp.logout'), run: logout(AGENT) },

@@ -1,4 +1,5 @@
-import type { Helper } from '../src/helper/helper.ts';
+import { PassThrough, type Readable } from 'node:stream';
+import type { Channel } from '../src/helper/client.ts';
 import type { Deps } from '../src/types.ts';
 
 export interface Captured {
@@ -10,7 +11,9 @@ export interface Captured {
 export interface Options {
   uid?: number | undefined;
   fetch?: typeof fetch;
-  helper?: () => Helper;
+  helper?: () => Channel;
+  stdin?: Readable;
+  cwd?: string;
   // What the person types at each question; none means there is no terminal to ask on.
   answers?: string[];
   clock?: { now: () => number; sleep: (ms: number) => Promise<void> };
@@ -44,6 +47,8 @@ export function capture(options: Options = {}): Captured {
       now: options.clock?.now ?? Date.now,
       sleep: options.clock?.sleep ?? (() => Promise.resolve()),
       hostname: () => 'ana-laptop',
+      stdin: options.stdin ?? new PassThrough().end(),
+      cwd: options.cwd ?? '/nonexistent/unidy-test-cwd',
       stateDir: options.stateDir ?? '/nonexistent/unidy-test-state',
       locale: options.locale ?? 'en-US',
     },

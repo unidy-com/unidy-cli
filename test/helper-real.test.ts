@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { HelperError, openHelper } from '../src/helper/index.ts';
+import { Helper, HelperError, openHelper } from '../src/helper/index.ts';
 import { startHelper } from '../src/helper/client.ts';
 import { restrictedHelper } from '../src/mcp/approve.ts';
 import { locateHelper, packageDir, packageName, readPins } from '../src/helper/locate.ts';
@@ -12,7 +12,7 @@ const built = locateHelper(readPins(), name, packageDir(name)).kind === 'ok';
 
 describe.skipIf(!built)('the real helper', () => {
   it('starts checked and says what this computer offers', async () => {
-    const helper = openHelper();
+    const helper = new Helper(openHelper());
     try {
       const hello = await helper.hello();
       expect(hello.protocol).toBe(1);
@@ -23,7 +23,7 @@ describe.skipIf(!built)('the real helper', () => {
   });
 
   it('keeps a key, signs with it and deletes it, or says the keychain is unavailable', async () => {
-    const helper = openHelper();
+    const helper = new Helper(openHelper());
     const keyName = `test-${randomUUID().slice(0, 8)}`;
     try {
       if (!(await helper.hello()).keychain) {

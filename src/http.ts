@@ -1,7 +1,7 @@
 import type { Io } from './types.ts';
 
 export interface Http {
-  request(method: string, url: string, init?: { headers?: Record<string, string>; body?: string; timeoutMs?: number }): Promise<Response>;
+  request(method: string, url: string, init?: { headers?: Record<string, string>; body?: string | Uint8Array; timeoutMs?: number }): Promise<Response>;
 }
 
 // With debug on, each request prints its method, the address without its query, and the status:

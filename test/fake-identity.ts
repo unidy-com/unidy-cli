@@ -21,6 +21,19 @@ interface Grant {
   ended: boolean;
 }
 
+// A request to Unidy's API, once its token and proof are checked.
+export interface ApiRequest {
+  method: string;
+  path: string;
+  query: URLSearchParams;
+  json: Record<string, unknown>;
+  bytes: Buffer;
+  clientId: string;
+  scopes: string[];
+  // What the sign-in's computer sent when it asked to sign in.
+  form: Record<string, string>;
+}
+
 export interface Seen {
   method: string;
   path: string;
@@ -48,6 +61,8 @@ export class FakeIdentity {
   // What a renewal or the API answers instead, while set.
   refreshFails: { status: number; error: string } | undefined;
   apiStatus: number | undefined;
+  // Unidy's API for the command line, when a test gives one.
+  api: ((request: ApiRequest) => Promise<Response>) | undefined;
   verificationUri = `${ISSUER}/device`;
   userCode = 'BCDF-GHJK';
 
@@ -145,6 +160,17 @@ export class FakeIdentity {
       if (!alive) return json(401, { error: 'invalid_token' });
       const flow = this.flows.find((f) => f.jkt === jkt) as Flow;
       return json(200, { ...this.person, computer: flow.form.device_name, key: flow.form.key_hardware === 'true' ? 'hardware' : 'software' });
+    }
+    if (url.pathname.startsWith('/cli/api/') && this.api !== undefined) {
+      const grant = this.grants.find((g) => accessToken !== undefined && g.accessTokens.has(accessToken));
+      const alive = grant !== undefined && !grant.ended && grant.jkt === jkt && (grant.accessTokens.get(accessToken as string) as number) > this.now();
+      if (!alive) return json(401, { error: 'invalid_token' });
+      const flow = this.flows.find((f) => f.jkt === jkt) as Flow;
+      const body = init?.body;
+      const bytes = body === undefined || body === null ? Buffer.alloc(0) : typeof body === 'string' ? Buffer.from(body) : Buffer.from(body as Uint8Array);
+      let parsed: Record<string, unknown> = {};
+      if (headers['content-type'] === 'application/json') parsed = JSON.parse(bytes.toString('utf8')) as Record<string, unknown>;
+      return this.api({ method, path: url.pathname.slice('/cli/api'.length), query: url.searchParams, json: parsed, bytes, clientId: flow.clientId, scopes: flow.scope.split(' '), form: flow.form });
     }
     return json(404, { error: 'not_found' });
   };

@@ -34,7 +34,7 @@ describe('the catalog', () => {
     // Written, not copied: a text equal to the English one is a name or a code.
     for (const name of ['es', 'ca'] as const) {
       const same = Object.entries(CATALOGS[name]).filter(([key, value]) => value === en[key as keyof typeof en]).map(([key]) => key);
-      expect(same, name).toEqual(name === 'ca' ? ['arg.document', 'version.current'] : ['version.current']);
+      expect(same.sort(), name).toEqual(name === 'ca' ? ['arg.document', 'arg.text', 'col.document', 'col.id', 'version.current'] : ['col.id', 'version.current']);
     }
   });
 

@@ -10,7 +10,24 @@ function walk(command: Command, path: string[] = []): { path: string; command: C
 
 // Each option that takes a value, and why it is never a secret.
 const VALUE_OPTIONS: Record<string, string> = {
-  'unidy share document --with': "the recipient's Unidy ID or email",
+  'unidy share document --with': 'who receives the document: an email address or a Unidy ID',
+  'unidy share document --message': 'a message for who receives it',
+  'unidy documents add --name': "the document's name",
+  'unidy documents add --kind': 'what the document is',
+  'unidy contacts add --name': "a contact's name",
+  'unidy contacts add --phone': "a contact's phone number",
+  'unidy contacts add --email': "a contact's email address",
+  'unidy contacts update --name': "a contact's name",
+  'unidy contacts update --phone': "a contact's phone number",
+  'unidy contacts update --email': "a contact's email address",
+  'unidy details update --name': "the person's name",
+  'unidy details update --birth-date': "the person's birth date",
+  'unidy details update --add-phone': 'a phone number of theirs',
+  'unidy details update --remove-phone': 'a phone number of theirs',
+  'unidy details update --add-email': 'an email address of theirs',
+  'unidy details update --remove-email': 'an email address of theirs',
+  'unidy details update --add-address': 'an address of theirs',
+  'unidy details update --remove-address': 'an address of theirs',
 };
 
 describe('nothing secret in arguments, the environment or the history', () => {
@@ -43,6 +60,7 @@ describe('nothing secret in arguments, the environment or the history', () => {
       .filter(({ command }) => (command.options ?? []).some((o) => o.name === 'yes'))
       .map(({ path }) => path);
     expect(withYes).toEqual([
+      'unidy documents add',
       'unidy share document',
       'unidy share end',
       'unidy contacts add',

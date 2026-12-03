@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import type { Approver } from './approve.ts';
-import { Declined, type Card, type Change, type Committed, type Contact, type Core, type Details, type DocumentSummary, type Labelled } from './core.ts';
+import type { Approver } from '../core/approve.ts';
+import { Declined, type Card, type Change, type Committed, type Contact, type Core, type Details, type DocumentSummary, type Labelled } from '../core/core.ts';
+import { mimeType } from './files.ts';
 import type { Schema } from './schema.ts';
 
 // The fixed set of tools unidy mcp offers an agent (A2). None returns a password, a sign-in code,
 // a recovery kit, a key, a PIN, a card's security code or a token: core refuses them to this
-// client, the process cannot reach them (agent-helper.ts), and every result below is built field
+// client, the process cannot reach them (approve.ts, keychain.ts), and every result below is built field
 // by field from what it names, never by passing on an object.
 //
 // The texts here are for the model, in English (README, "Texts"). What the person reads to approve
@@ -184,7 +185,9 @@ export const TOOLS: readonly Tool[] = [
   {
     name: 'add_document',
     title: 'Add a document',
-    description: 'Adds a file from this computer, by its absolute path, to the person\'s documents, encrypted like any other.' + CHANGE_NOTE,
+    description:
+      "Adds a file from this computer, by its absolute path, to the person's documents, encrypted like any other. The person is shown the file's own name, after any link is followed, before anything is sent." +
+      CHANGE_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
@@ -204,6 +207,7 @@ export const TOOLS: readonly Tool[] = [
       const kind = args.kind as string | undefined;
       const change: Change = {
         action: 'document.add',
+        fileName: file.name,
         name,
         ...(kind === undefined ? {} : { kind }),
         mimeType: mimeType(file.name),
@@ -272,20 +276,4 @@ function contact(c: Contact) {
 
 function card(c: Card) {
   return { id: c.id, name: c.name, phones: labelled(c.phones), emails: labelled(c.emails) };
-}
-
-const MIME: Readonly<Record<string, string>> = {
-  pdf: 'application/pdf',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  png: 'image/png',
-  heic: 'image/heic',
-  webp: 'image/webp',
-  txt: 'text/plain',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-};
-
-function mimeType(name: string): string {
-  return MIME[name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
 }

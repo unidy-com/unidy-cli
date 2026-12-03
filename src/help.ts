@@ -1,5 +1,6 @@
 import { globalOptions } from './commands.ts';
 import { text } from './text.ts';
+import { table } from './table.ts';
 import type { Command, OptionSpec, Result } from './types.ts';
 
 export function help(path: readonly Command[]): Result {
@@ -8,8 +9,8 @@ export function help(path: readonly Command[]): Result {
   const usage = usageOf(path);
   const commands = (command.subcommands ?? []).map((c) => ({ name: c.name, summary: c.summary }));
   const lines = [command.summary, '', text('help.usage', { usage })];
-  if (commands.length > 0) lines.push('', text('help.commands'), ...table(commands.map((c) => [c.name, c.summary])));
-  lines.push('', text('help.options'), ...table(options.map((o) => [flags(o), o.summary])));
+  if (commands.length > 0) lines.push('', text('help.commands'), ...table(commands.map((c) => [c.name, c.summary]), '  '));
+  lines.push('', text('help.options'), ...table(options.map((o) => [flags(o), o.summary]), '  '));
   if (path.length === 1) lines.push('', text('help.more'));
   return {
     lines,
@@ -29,9 +30,4 @@ function usageOf(path: readonly Command[]): string {
 function flags(option: OptionSpec): string {
   const long = option.type === 'string' ? `--${option.name} <${option.value ?? option.name}>` : `--${option.name}`;
   return option.short === undefined ? long : `-${option.short}, ${long}`;
-}
-
-function table(rows: readonly (readonly [string, string])[]): string[] {
-  const width = Math.max(...rows.map(([left]) => left.length));
-  return rows.map(([left, right]) => `  ${left.padEnd(width)}  ${right}`);
 }

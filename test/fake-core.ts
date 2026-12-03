@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from 'node:crypto';
 import { HelperError } from '../src/helper/client.ts';
-import type { Approver } from '../src/mcp/approve.ts';
-import { Declined, type Change, type Committed, type Core, type Prepared } from '../src/mcp/core.ts';
+import type { Approver } from '../src/core/approve.ts';
+import { Declined, type Change, type Committed, type Core, type Prepared } from '../src/core/core.ts';
 
 // Every value a tool must never pass on, hidden in what the fake core answers as real core might
 // one day by mistake: the tools copy only the fields they name.
@@ -28,9 +28,13 @@ export const statementKey = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 // or after Approve in Unidy (A3a, A3b).
 export class FakeCore implements Core {
   committed: { change: Change; file?: Buffer }[] = [];
+  // Documents a test adds to the person's.
+  more: { id: string; name: string; kind: string }[] = [];
   prepared = new Map<string, { change: Change; message: Buffer }>();
   phoneApproves = true;
-  constructor(readonly approvalKey: KeyObject) {}
+  documentBytes = 1024 * 1024;
+  // The approval key registered for the sign-in that asks.
+  constructor(public approvalKey: KeyObject | undefined) {}
 
   statementOf(change: Change): string {
     switch (change.action) {
@@ -43,7 +47,11 @@ export class FakeCore implements Core {
       case 'contact.update':
         return `Change your contact ${change.contactId} to ${change.name}?`;
       case 'document.add':
-        return `Add “${change.name}” (${change.size} bytes) to your documents?`;
+        return `Add the file “${change.fileName}” to your documents as “${change.name}” (${change.size} bytes)?`;
+      case 'share.end':
+        return `Stop sharing with ${change.shareId === 's7' ? 'Joseph García (joseph@example.com) your “Lease 2026”' : change.shareId}?`;
+      case 'details.update':
+        return `Change your details${change.name === undefined ? '' : `: name ${change.name}`}${change.add.phones.length > 0 ? `, add ${change.add.phones.join(', ')}` : ''}?`;
     }
   }
 
@@ -51,7 +59,11 @@ export class FakeCore implements Core {
     return { name: 'Ana Pérez', emails: [{ value: 'ana@example.com', label: 'home', ...SECRETS }], phones: [{ value: '+34 600 000 000' }], addresses: [], birthDate: '1990-05-04', ...SECRETS };
   }
   async documents() {
-    return [{ id: 'd1', name: 'Lease 2026', kind: 'lease', expiresOn: '2027-01-31', ...SECRETS }, { id: 'd2', name: 'Passport', kind: 'passport' }];
+    return [
+      { id: 'd1', name: 'Lease 2026', kind: 'lease', expiresOn: '2027-01-31', ...SECRETS },
+      { id: 'd2', name: 'Passport', kind: 'passport' },
+      ...this.more,
+    ];
   }
   async document(id: string) {
     return (await this.documents()).find((d) => d.id === id);
@@ -70,7 +82,16 @@ export class FakeCore implements Core {
     return (await this.contacts(undefined)).find((c) => c.id === id);
   }
   async cards() {
-    return [{ id: 'k1', name: 'Work', phones: [{ value: '+34 622 222 222' }], emails: [{ value: 'ana@work.example' }], ...SECRETS }];
+    return [{ id: 'k1', name: 'Work', phones: [{ value: '+34 622 222 222' }], emails: [{ value: 'ana@work.example' }], links: [{ value: 'https://ana.example', label: 'Website' }], ...SECRETS }];
+  }
+  async shares() {
+    return [
+      { id: 's7', document: 'Lease 2026', recipient: 'Joseph García', sharedOn: '2026-11-20', endsOn: '2026-12-20', ...SECRETS },
+      { id: 's8', document: 'Passport', recipient: 'marta@example.com', sharedOn: '2026-12-01' },
+    ];
+  }
+  async limits() {
+    return { documentBytes: this.documentBytes };
   }
   async recipient(address: string) {
     return address === 'joseph@example.com'
@@ -91,7 +112,7 @@ export class FakeCore implements Core {
     this.prepared.delete(id);
     if ('inUnidy' in approval) {
       if (!this.phoneApproves) throw new Declined();
-    } else if (!verify('sha256', prepared.message, { key: this.approvalKey, dsaEncoding: 'ieee-p1363' }, approval.signature)) {
+    } else if (this.approvalKey === undefined || !verify('sha256', prepared.message, { key: this.approvalKey, dsaEncoding: 'ieee-p1363' }, approval.signature)) {
       throw new Error('approval refused: not signed by the approval key');
     }
     this.committed.push(file === undefined ? { change: prepared.change } : { change: prepared.change, file });
@@ -104,6 +125,10 @@ export class FakeCore implements Core {
         return { action: c.action, contact: { id: c.action === 'contact.update' ? c.contactId : 'c9', name: c.name, phones: c.phones.map((value) => ({ value, ...SECRETS })), emails: [] } };
       case 'document.add':
         return { action: 'document.add', document: { id: 'd9', name: c.name, kind: c.kind ?? 'other', ...SECRETS } };
+      case 'share.end':
+        return { action: 'share.end' };
+      case 'details.update':
+        return { action: 'details.update', details: { ...(await this.details()), ...(c.name === undefined ? {} : { name: c.name }), phones: [{ value: '+34 600 000 000' }, ...c.add.phones.map((value) => ({ value }))] } };
     }
   }
 }

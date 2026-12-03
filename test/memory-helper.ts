@@ -1,6 +1,5 @@
-import { createPublicKey, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
+import { createHash, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto';
 import { HelperError, type Channel } from '../src/helper/client.ts';
-import { Helper } from '../src/helper/helper.ts';
 
 export interface Computer {
   platform: string;
@@ -27,10 +26,15 @@ export class MemoryComputer {
   readonly asked: string[] = [];
   opened = 0;
   closed = 0;
+  // The statement key pinned in this computer's helper, and what its dialog showed.
+  statementKey: KeyObject | undefined;
+  readonly shown: string[] = [];
+  // The person cancels the dialog.
+  declining = false;
 
   constructor(readonly computer: Computer = MAC) {}
 
-  open = (): Helper => {
+  open = (): Channel => {
     this.opened++;
     let prefix: string | undefined;
     const channel: Channel = {
@@ -87,6 +91,21 @@ export class MemoryComputer {
             if (!this.computer.approvals) throw new HelperError('unavailable');
             if (!this.approvalKeys.delete(name)) throw new HelperError('not_found');
             return {};
+          case 'approve': {
+            if (!this.computer.approvals) throw new HelperError('unavailable');
+            const key = this.approvalKeys.get(name);
+            if (key === undefined) throw new HelperError('not_found');
+            const statement = String(params.statement);
+            const message = Buffer.concat([Buffer.from('unidy-approval-1'), Buffer.from([0]), Buffer.from(String(params.nonce), 'base64'), createHash('sha256').update(statement).digest()]);
+            const signed = this.statementKey !== undefined && verify('sha256', message, { key: this.statementKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(String(params.signature), 'base64url'));
+            if (!signed) throw new HelperError('untrusted');
+            this.shown.push(statement);
+            if (this.declining) throw new HelperError('denied');
+            return { signature: sign('sha256', message, { key, dsaEncoding: 'ieee-p1363' }).toString('base64url') };
+          }
+          case 'clipboard.copy':
+            if (prefix !== undefined) throw new HelperError('bad_request');
+            return {};
           default:
             throw new HelperError('bad_request');
         }
@@ -95,7 +114,7 @@ export class MemoryComputer {
         this.closed++;
       },
     };
-    return new Helper(channel);
+    return channel;
   };
 
   // What the keychain holds of a sign-in, as kept.

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { inUnidyApprover, type Approver } from '../src/mcp/approve.ts';
+import { inUnidyApprover, type Approver } from '../src/core/approve.ts';
 import { localFiles } from '../src/mcp/files.ts';
 import { serve } from '../src/mcp/server.ts';
 import { TOOLS, type ToolContext } from '../src/mcp/tools.ts';
@@ -43,7 +43,7 @@ function session(ctx: ToolContext) {
 function setup(approver?: Approver) {
   const fake = fakeApprover();
   const core = new FakeCore(fake.publicKey);
-  const files = localFiles(1024 * 1024);
+  const files = localFiles(() => core.limits().then((l) => l.documentBytes));
   return { core, fake, s: session({ core, approver: approver ?? fake.approver, files }) };
 }
 
@@ -186,14 +186,14 @@ describe('reading a file to add', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'unidy-link-')));
     writeFileSync(join(dir, 'id_ed25519'), 'key');
     symlinkSync(join(dir, 'id_ed25519'), join(dir, 'lease.pdf'));
-    const file = await localFiles(1024).read(join(dir, 'lease.pdf'));
+    const file = await localFiles(() => Promise.resolve(1024)).read(join(dir, 'lease.pdf'));
     expect(file).toEqual({ path: join(dir, 'id_ed25519'), name: 'id_ed25519', bytes: Buffer.from('key') });
   });
 
   it('refuses a file larger than allowed', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'unidy-big-'));
     writeFileSync(join(dir, 'big.pdf'), Buffer.alloc(2048));
-    expect(await localFiles(1024).read(join(dir, 'big.pdf'))).toBeUndefined();
+    expect(await localFiles(() => Promise.resolve(1024)).read(join(dir, 'big.pdf'))).toBeUndefined();
   });
 });
 
@@ -274,10 +274,11 @@ describe('changes, approved by the person where the agent cannot answer (A3, A3a
     writeFileSync(path, '%PDF-1.7 lease');
     const r = await s.call('add_document', { path, name: 'Lease 2026', kind: 'lease' });
     expect(dataOf(r)).toEqual({ document: { id: 'd9', name: 'Lease 2026', kind: 'lease' } });
-    expect(fake.shown).toEqual(['Add “Lease 2026” (14 bytes) to your documents?']);
+    expect(fake.shown).toEqual(['Add the file “lease.pdf” to your documents as “Lease 2026” (14 bytes)?']);
     expect(core.committed[0]).toEqual({
       change: {
         action: 'document.add',
+        fileName: 'lease.pdf',
         name: 'Lease 2026',
         kind: 'lease',
         mimeType: 'application/pdf',
@@ -290,6 +291,17 @@ describe('changes, approved by the person where the agent cannot answer (A3, A3a
     for (const bad of ['lease.pdf', dir, join(dir, 'missing.pdf')]) {
       expect((await s.call('add_document', { path: bad, name: 'x' })).isError, bad).toBe(true);
     }
+    await s.close();
+  });
+
+  it('shows the person the real file, whatever name the agent gives it (H6-2)', async () => {
+    const { s, core, fake } = setup();
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'unidy-real-')));
+    writeFileSync(join(dir, 'id_ed25519'), 'private key');
+    symlinkSync(join(dir, 'id_ed25519'), join(dir, 'lease.pdf'));
+    await s.call('add_document', { path: join(dir, 'lease.pdf'), name: 'Lease 2026' });
+    expect(fake.shown).toEqual(['Add the file “id_ed25519” to your documents as “Lease 2026” (11 bytes)?']);
+    expect(core.committed[0]?.change).toMatchObject({ fileName: 'id_ed25519', mimeType: 'application/octet-stream' });
     await s.close();
   });
 });

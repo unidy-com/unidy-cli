@@ -38,8 +38,8 @@ describe('unidy', () => {
 
   it('says a command not built yet comes later', async () => {
     const c = capture();
-    expect(await run(['documents', 'list'], c.deps)).toBe(EXIT_FAILED);
-    expect(c.err).toEqual(['`unidy documents list` comes in a later version of unidy.']);
+    expect(await run(['code', 'github'], c.deps)).toBe(EXIT_FAILED);
+    expect(c.err).toEqual(['`unidy code` comes in a later version of unidy.']);
   });
 });
 

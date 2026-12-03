@@ -1,44 +1,10 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { commandTree } from '../src/commands.ts';
-import { EXIT_FAILED, EXIT_OK, run } from '../src/main.ts';
+import { EXIT_FAILED, EXIT_OK } from '../src/main.ts';
 import { AGENT, CLI } from '../src/session/profile.ts';
 import type { Command } from '../src/types.ts';
-import { capture, type Options } from './deps.ts';
-import { FakeIdentity } from './fake-identity.ts';
-import { jwkOf, LINUX, MAC, MemoryComputer, WINDOWS, type Computer } from './memory-helper.ts';
-
-// A person, a computer and Unidy: time moves only when unidy waits.
-function world(computer: Computer = MAC, options: Options = {}) {
-  let nowMs = Date.UTC(2026, 11, 2, 10, 0, 0);
-  const now = (): number => nowMs;
-  const id = new FakeIdentity(now);
-  const mac = new MemoryComputer(computer);
-  const stateDir = mkdtempSync(join(tmpdir(), 'unidy-state-'));
-  // What the person does while unidy waits, one entry per wait.
-  const meanwhile: (() => void)[] = [];
-  const waits: number[] = [];
-  const clock = {
-    now,
-    sleep: async (ms: number) => {
-      waits.push(ms);
-      nowMs += ms;
-      meanwhile.shift()?.();
-    },
-  };
-  const unidy = async (argv: string[], more: Options = {}) => {
-    const c = capture({ fetch: id.fetch, helper: mac.open, clock, stateDir, ...options, ...more });
-    const exit = await run(argv, c.deps);
-    return { exit, out: c.out, err: c.err };
-  };
-  const signIn = async (argv: string[] = ['login'], more: Options = {}) => {
-    meanwhile.push(() => id.allow());
-    return unidy(argv, more);
-  };
-  return { id, mac, stateDir, unidy, signIn, meanwhile, waits, pass: (ms: number) => (nowMs += ms) };
-}
+import { jwkOf, LINUX, MAC, WINDOWS } from './memory-helper.ts';
+import { world } from './world.ts';
 
 describe('unidy login (L1, L2, L4)', () => {
   it('shows the link and the code to type, then keeps the sign-in once the page allows it', async () => {
@@ -387,6 +353,7 @@ describe('unidy logout (T5)', () => {
     w.pass(11 * 60_000);
     // Another unidy is renewing: it holds the lock until its answer comes.
     const { mkdirSync, rmdirSync } = await import('node:fs');
+    const { join } = await import('node:path');
     const lock = join(w.stateDir, 'renew.lock');
     mkdirSync(lock);
     let renewing = true;
@@ -463,15 +430,29 @@ describe('who runs unidy (D7)', () => {
   function walk(command: Command, path: string[] = []): { argv: string[]; command: Command }[] {
     return [{ argv: path, command }, ...(command.subcommands ?? []).flatMap((c) => walk(c, [...path, c.name]))];
   }
-  // Every command that reaches the helper today; `version` and `help` never start it.
-  const withHelper = walk(commandTree()).filter(({ command, argv }) => command.run !== undefined && argv[0] !== 'version');
+  // Every command that reaches the helper today; `version` and `help` never start it. Each is run
+  // with an argument and every option it takes, so it gets as far as it can.
+  const withHelper = walk(commandTree())
+    .filter(({ command, argv }) => command.run !== undefined && argv[0] !== 'version')
+    .map(({ command, argv }) => ({
+      name: argv.join(' '),
+      argv: [...argv, ...(command.positionals ?? []).map(() => 'x'), ...(command.options ?? []).flatMap((o) => (o.type === 'string' ? [`--${o.name}`, 'x'] : [`--${o.name}`]))],
+    }));
 
   it('refuses an administrator unless told, and a service account always, in every command that starts the helper', async () => {
-    expect(withHelper.map(({ argv }) => argv.join(' '))).toEqual(['login', 'logout', 'whoami', 'mcp login', 'mcp logout']);
-    for (const { argv } of withHelper) {
+    expect(withHelper.map(({ name }) => name)).toEqual([
+      'login', 'logout', 'whoami',
+      'documents list', 'documents get', 'documents add',
+      'share document', 'share list', 'share end',
+      'contacts list', 'contacts add', 'contacts update',
+      'card list', 'card show',
+      'details show', 'details update',
+      'mcp', 'mcp login', 'mcp logout',
+    ]);
+    for (const { argv, name } of withHelper) {
       const admin = world({ ...WINDOWS, elevated: true }, { uid: undefined });
       const refused = await admin.unidy(argv);
-      expect(refused.err, argv.join(' ')).toEqual([
+      expect(refused.err, name).toEqual([
         'Run unidy from a terminal opened as yourself: your keychain and your sign-in belong to you. To run it as administrator anyway, add --allow-root.',
       ]);
       expect(admin.mac.asked).toEqual(['hello']);
@@ -479,7 +460,7 @@ describe('who runs unidy (D7)', () => {
       expect(admin.id.seen).toEqual([]);
 
       const service = world({ ...WINDOWS, serviceAccount: true }, { uid: undefined });
-      expect((await service.unidy([...argv, '--allow-root'])).err, argv.join(' ')).toEqual([
+      expect((await service.unidy([...argv, '--allow-root'])).err, name).toEqual([
         'Run unidy as your own user, where your keychain and your sign-in are. A service account has none.',
       ]);
       expect(service.mac.asked).toEqual(['hello']);

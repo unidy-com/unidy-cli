@@ -1,6 +1,9 @@
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
+import { Refused } from '../core/core.ts';
 import { manifest } from '../package.ts';
+import { plain } from '../plain.ts';
+import { SignedOut } from '../session/session.ts';
 import { check } from './schema.ts';
 import { failure, TOOLS, type Tool, type ToolContext } from './tools.ts';
 
@@ -70,8 +73,8 @@ export function serve(input: Readable, write: (line: string) => void, ctx: ToolC
         if (problem !== undefined) return error(id, -32602, problem);
         try {
           return answer(id, await tool.run(args as Record<string, unknown>, ctx));
-        } catch {
-          return answer(id, failure('Unidy could not do this now. Try again later.'));
+        } catch (failed) {
+          return answer(id, failure(explain(failed)));
         }
       }
       default:
@@ -88,4 +91,26 @@ export function serve(input: Readable, write: (line: string) => void, ctx: ToolC
     });
     lines.on('close', () => void Promise.allSettled([...pending]).then(() => resolve()));
   });
+}
+
+// Why a tool could not answer, for the model, in English: never a token, a path or a stack.
+function explain(error: unknown): string {
+  if (error instanceof SignedOut) {
+    return 'The AI agents on this computer are not signed in to Unidy. Ask the person to run `unidy mcp login` in their own terminal, then try again.';
+  }
+  if (error instanceof Refused) {
+    switch (error.reason) {
+      case 'pin':
+        return 'This document opens only with its PIN, in the Unidy app. Ask the person to open it there.';
+      case 'not_allowed':
+        return 'Unidy does not allow this to AI agents. The person can do it in the Unidy app or with unidy in their own terminal.';
+      case 'busy':
+        return 'Unidy is answering many requests just now. Wait a minute before trying again.';
+      case 'invalid':
+        return error.detail === undefined ? 'Unidy did not take these values as they are. Check them and try again.' : `Unidy did not take these values. It said: ${plain(error.detail, 300)}`;
+      case 'failed':
+        break;
+    }
+  }
+  return 'Unidy could not do this now. Try again later.';
 }

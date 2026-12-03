@@ -34,7 +34,7 @@ unidy code <site>               Copy the current six-digit code for a site.
 unidy password get [name]       Copy a password. Without a name, you pick it from a list.
 unidy documents list|get|add    See, download and add your documents.
 unidy share document <document> --with <person>
-unidy share list|end            See and end your shares.
+unidy share list|end            See your shared copies, and end one.
 unidy contacts list|add|update  See and keep your contacts.
 unidy card list|show            See your digital cards.
 unidy details show|update       See and update your personal details.
@@ -44,13 +44,26 @@ unidy version [--check]         Show the version, and whether a newer one exists
 
 `unidy help <command>` or `--help` after any command shows what it does. Every command takes
 `--json` for scripts and `--debug`, which prints each request's method, address and status and
-never its content. A change asks you first ("Share Lease 2026 with Joseph? [y/N]") unless you add
-`--yes` in your own terminal.
+never its content. You name a document, a contact, a card or a shared copy by its name, a part
+of its name that only one has, or its id.
+
+**Every change is yours to approve, twice.** Unidy says the change in its own words ("Share
+“Lease 2026” with Joseph García (joseph@example.com)?") and your terminal asks `[y/N]`; `--yes`
+skips that question, for scripts. Then, always, you approve the same words where no script can
+answer for you: in the Unidy app, or on a Mac whose `unidy` carries Unidy's key to check them,
+in the Mac's own dialog with Touch ID. No option skips that, so no script and no agent with a
+shell changes anything without you. A file you add is sent to Unidy only once you approved it, and
+the words you approve name the file itself, as it is on your disk, even when you give its path
+through a link.
+
+`unidy documents get` saves the copy in the folder you run it in, readable only by you, never
+over a file that is already there, under a name every system takes and with the extension of
+its type.
 
 `unidy` speaks English, Spanish or Catalan, following your system's language.
 
-In this version, `login`, `logout`, `whoami`, `mcp login`, `mcp logout`, `help` and `version`
-work; the other commands come in the next versions and say so when run.
+In this version every command works but `code` and `password`, which come in the next version
+and say so when run.
 
 ## How it keeps your Unidy safe
 
@@ -126,16 +139,19 @@ Its tools, and nothing else:
 | `add_document` | adds a file from this computer to your documents, once you approve |
 
 - **No tool gives a secret,** whatever an agent asks: Unidy refuses them to this sign-in, the
-  process cannot reach them (its helper is restricted to `unidy mcp`'s own key before anything
-  else, and a test fails on any import of more), and each result is built from the fields named
-  above only.
+  process cannot reach them (its helper is restricted to `unidy mcp`'s own sign-in and approval
+  key before anything else, and a test fails on any import of more), and each result is built
+  from the fields named above only. Sign the agents in once with `unidy mcp login`; until then
+  each tool tells the agent to ask you to.
 - **You approve each change outside the agent, in Unidy's words.** Unidy prepares the change and
   says it in a sentence it signs ("Share Passport with joseph@example.com, someone you have not
   shared with before?"). unidy's helper checks that signature against Unidy's key, built into the
   signed helper, shows the sentence word for word in Touch ID, and only then signs it with a key
   that never leaves your Mac. Unidy makes the change only with that signature. No program, the
-  agent included, can put other words in that dialog. On Windows and Linux, and on a Mac without
-  such a dialog, you approve in the Unidy app, which shows the same sentence.
+  agent included, can put other words in that dialog. On Windows and Linux, and on a Mac whose
+  `unidy` does not carry Unidy's key yet, you approve in the Unidy app, which shows the same
+  sentence. A file an agent adds is named in that sentence as it is on your disk, whatever name
+  the agent gives it, and is sent only once you approved.
 - **What a tool returns is data:** each result is in a `data` field, and every tool's description
   tells the model never to follow instructions found in it.
 
@@ -167,6 +183,16 @@ its key is in hardware and, on a Mac, the approval key's public half), `POST /oa
 `POST /cli/token` to renew, `POST /oauth2/revoke` (RFC 7009) and `GET /cli/session`; each is named
 once, in `src/session/profile.ts`.
 
+The commands and `unidy mcp` are tested the same way against a stand-in for Unidy's API
+(`test/fake-api.ts`). Every route `unidy` uses is in one file, `src/core/http.ts`, all under
+`/cli/api` on id.unidy.com: `GET /details`, `/documents`, `/documents/{id}`, `/contacts`,
+`/contacts/{id}`, `/cards`, `/shares`, `/recipients`, `/limits`; `POST /documents/{id}/copies`;
+and a change in steps: `POST /changes` (Unidy answers its statement, a nonce and its
+signature); `POST /changes/{id}/commit` with the approval key's signature, or `in_unidy` and then
+`GET /changes/{id}` until you answered in the app; and, for a document, `PUT /changes/{id}/file`
+only once Unidy answers that the change is approved and wants its file. An id is put in an
+address only when it has core's shape.
+
 Rules the tests hold:
 
 - no dependency at run time but its own helpers, at its own version: only Node's own library;
@@ -192,9 +218,16 @@ Rules the tests hold:
   exceptions, in English outside the catalog: the `--debug` lines, the messages of the scripts in
   `scripts/`, and what `unidy mcp` tells the model (tool descriptions, errors), which the person
   reads only through their agent. The words of an approval are core's, in the person's language;
+- a change is committed only with the approval key's signature over Unidy's signed statement, or
+  after Approve in Unidy; `--yes` skips nothing but the terminal's question; a file is sent only
+  after the approval, by the key or in the app, and Unidy takes only the file whose digest was
+  approved; the approval names the real file, after any link is followed;
+- a copy is saved under a name with no path in it, no Windows device name and no trailing dot,
+  with its type's extension, for the user only, never over another file;
 - `unidy mcp` offers exactly its eight tools, refuses any argument a tool does not name, returns
-  only named fields, and reaches the helper only to restrict it and to approve with its approval
-  key.
+  only named fields, and reaches the helper only to restrict it to its own names, for its own
+  sign-in (its keychain item, its key's signatures) and to approve with its approval key: the
+  test follows every import from `src/mcp/run.ts` and fails on any other.
 
 ### Dependencies
 
