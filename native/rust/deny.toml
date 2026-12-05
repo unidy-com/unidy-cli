@@ -16,6 +16,13 @@ yanked = "deny"
 [licenses]
 allow = ["Apache-2.0", "MIT", "BSD-3-Clause", "Unicode-3.0", "Zlib"]
 confidence-threshold = 0.93
+# The Boost licence (permissive, OSI approved) for these two only: arboard's Windows clipboard,
+# which the graph keeps because it reads each target alone; arboard is in the Linux helper only, so
+# neither is ever built into a helper.
+exceptions = [
+  { crate = "clipboard-win@5.4.3", allow = ["BSL-1.0"] },
+  { crate = "error-code@3.4.0", allow = ["BSL-1.0"] },
+]
 
 [bans]
 multiple-versions = "warn"

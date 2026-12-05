@@ -1,0 +1,3 @@
+# The names of the release's GitHub Actions secrets in native/README.md (MACOS_CERT_P12 and the
+# rest), never a value: gitleaks' generic-api-key rule reads "Its secrets: `NAME`" as one.
+db55d4201c383e89e459d956aba7f4817184ba4f:native/README.md:generic-api-key:38

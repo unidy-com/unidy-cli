@@ -27,7 +27,9 @@ func spawnClearer(changeCount: Int, seconds: Int) throws(HelperError) {
   defer { posix_spawn_file_actions_destroy(&files) }
   for fd in Int32(0)...2 { posix_spawn_file_actions_addopen(&files, fd, "/dev/null", fd == 0 ? O_RDONLY : O_WRONLY, 0) }
   let path = Bundle.main.executablePath ?? arguments[0]
-  let argv = [path, "clear-clipboard", String(changeCount), String(seconds)].map { strdup($0) } + [nil]
+  let words: [String] = [path, "clear-clipboard", String(changeCount), String(seconds)]
+  var argv: [UnsafeMutablePointer<CChar>?] = words.map { strdup($0) }
+  argv.append(nil)
   defer { argv.forEach { free($0) } }
   var pid: pid_t = 0
   guard posix_spawn(&pid, path, &files, &attributes, argv, [nil]) == 0 else { throw .failed }
