@@ -77,6 +77,8 @@ function refusal(error: Refused): string {
   switch (error.reason) {
     case 'pin':
       return text('api.pin');
+    case 'places':
+      return text('api.places');
     case 'not_allowed':
       return text('api.notAllowed');
     case 'busy':

@@ -111,7 +111,7 @@ export class Declined extends Error {}
 // Core answered no. `message` is core's own sentence for the person, when it gave one.
 export class Refused extends Error {
   constructor(
-    readonly reason: 'pin' | 'not_allowed' | 'busy' | 'invalid' | 'failed',
+    readonly reason: 'pin' | 'places' | 'not_allowed' | 'busy' | 'invalid' | 'failed',
     readonly detail?: string,
   ) {
     super(`unidy: ${reason}`);

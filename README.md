@@ -47,6 +47,10 @@ unidy version [--check]         Show the version, and whether a newer one exists
 never its content. You name a document, a contact, a card or a shared copy by its name, a part
 of its name that only one has, or its id.
 
+The commands on your documents, shares, contacts, cards and details come with full Unidy. With an
+account made only for Unidy Authenticator or Unidy Passwords, switch to full Unidy in your app's
+settings first.
+
 **Every change is yours to approve, twice.** Unidy says the change in its own words ("Share
 “Lease 2026” with Joseph García (joseph@example.com)?") and your terminal asks `[y/N]`; `--yes`
 skips that question, for scripts. Then, always, you approve the same words where no script can

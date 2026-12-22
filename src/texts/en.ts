@@ -168,6 +168,7 @@ export const en = {
   'change.untrusted': 'What Unidy answered for this change did not carry its signature, so unidy asked you nothing and nothing changed. Update unidy, then try again.',
   'change.noKey': "This computer's approval key is not here. Sign in again with `unidy login`, then run the command again.",
   'api.pin': 'This document opens with its PIN, in the Unidy app.',
+  'api.places': "This comes with full Unidy. Switch to full Unidy in your app's settings, then run the command again.",
   'api.notAllowed': 'This sign-in does not include that. Use the Unidy app for it.',
   'api.busy': 'Unidy is answering many requests from you just now. Try again in a minute.',
   'api.invalid': 'Unidy did not take that as it is. Check what you typed and try again.',
