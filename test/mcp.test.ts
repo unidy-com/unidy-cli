@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { inUnidyApprover, type Approver } from '../src/core/approve.ts';
-import { Refused } from '../src/core/core.ts';
 import { localFiles } from '../src/mcp/files.ts';
 import { serve } from '../src/mcp/server.ts';
 import { TOOLS, type ToolContext } from '../src/mcp/tools.ts';
@@ -162,16 +161,6 @@ describe('what the tools return: named fields only (A1)', () => {
     });
     expect(dataOf(await s.call('list_cards'))).toEqual({
       cards: [{ id: 'k1', name: 'Work', phones: [{ value: '+34 622 222 222' }], emails: [{ value: 'ana@work.example' }] }],
-    });
-    await s.close();
-  });
-
-  it('tells the agent an app-only account needs full Unidy', async () => {
-    const { s, core } = setup();
-    core.details = () => Promise.reject(new Refused('places'));
-    expect(await s.call('read_details')).toEqual({
-      content: [{ type: 'text', text: "This account does not have full Unidy, so its details, documents, contacts and shares are not available. The person can switch to full Unidy in their app's settings; then try again." }],
-      isError: true,
     });
     await s.close();
   });

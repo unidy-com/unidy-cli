@@ -152,16 +152,6 @@ describe('reading (FUNCTIONAL §104.3)', () => {
     }
   });
 
-  it('says an app-only account needs full Unidy, to change something too', async () => {
-    const w = await signedIn();
-    w.api.fails = { status: 403, body: { error: 'places-only' } };
-    for (const argv of [['details', 'show'], ['contacts', 'add', '--name', 'Eva', '--phone', '+34 633 333 333', '--yes']]) {
-      const { exit, err } = await w.unidy(argv);
-      expect(exit).toBe(EXIT_FAILED);
-      expect(err).toEqual(["This comes with full Unidy. Switch to full Unidy in your app's settings, then run the command again."]);
-    }
-  });
-
   it('needs a sign-in', async () => {
     const w = world();
     expect((await w.unidy(['documents', 'list'])).err).toEqual(['Sign in first with `unidy login`.']);

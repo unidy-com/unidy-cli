@@ -102,8 +102,6 @@ function explain(error: unknown): string {
     switch (error.reason) {
       case 'pin':
         return 'This document opens only with its PIN, in the Unidy app. Ask the person to open it there.';
-      case 'places':
-        return "This account does not have full Unidy, so its details, documents, contacts and shares are not available. The person can switch to full Unidy in their app's settings; then try again.";
       case 'not_allowed':
         return 'Unidy does not allow this to AI agents. The person can do it in the Unidy app or with unidy in their own terminal.';
       case 'busy':

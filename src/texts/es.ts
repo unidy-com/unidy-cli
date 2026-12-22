@@ -168,7 +168,6 @@ export const es: Catalog = {
   'change.untrusted': 'Lo que Unidy ha respondido para este cambio no llevaba su firma, así que unidy no te ha preguntado nada y no ha cambiado nada. Actualiza unidy y prueba otra vez.',
   'change.noKey': 'La clave de aprobación de este ordenador no está aquí. Inicia sesión otra vez con `unidy login` y ejecuta el comando de nuevo.',
   'api.pin': 'Este documento se abre con su PIN, en la app de Unidy.',
-  'api.places': 'Esto viene con Unidy completo. Elige «Cambiar a Unidy completo» en los ajustes de tu app y vuelve a ejecutar el comando.',
   'api.notAllowed': 'Esta sesión no incluye eso. Hazlo en la app de Unidy.',
   'api.busy': 'Unidy está atendiendo muchas peticiones tuyas ahora mismo. Prueba otra vez dentro de un minuto.',
   'api.invalid': 'Unidy no lo ha aceptado tal cual. Revisa lo que has escrito y prueba otra vez.',

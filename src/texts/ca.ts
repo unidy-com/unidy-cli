@@ -168,7 +168,6 @@ export const ca: Catalog = {
   'change.untrusted': 'El que Unidy ha respost per a aquest canvi no portava la seva signatura, i per això unidy no t’ha preguntat res i no ha canviat res. Actualitza unidy i torna-ho a provar.',
   'change.noKey': 'La clau d’aprovació d’aquest ordinador no és aquí. Inicia la sessió una altra vegada amb `unidy login` i executa l’ordre de nou.',
   'api.pin': 'Aquest document s’obre amb el seu PIN, a l’app d’Unidy.',
-  'api.places': 'Això ve amb Unidy complet. Passa a Unidy complet a la configuració de la teva app i torna a executar l’ordre.',
   'api.notAllowed': 'Aquesta sessió no inclou això. Fes-ho a l’app d’Unidy.',
   'api.busy': 'Unidy està atenent moltes peticions teves ara mateix. Torna-ho a provar d’aquí a un minut.',
   'api.invalid': 'Unidy no ho ha acceptat tal com és. Revisa el que has escrit i torna-ho a provar.',

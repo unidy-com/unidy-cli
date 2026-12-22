@@ -136,7 +136,6 @@ async function refusal(response: Response): Promise<Error> {
   const a = object(await response.json().catch(() => undefined));
   if (response.status === 403 && a.error === 'declined') return new Declined();
   if (response.status === 403 && a.error === 'pin_required') return new Refused('pin');
-  if (response.status === 403 && a.error === 'places-only') return new Refused('places');
   if (response.status === 403) return new Refused('not_allowed');
   if (response.status === 429) return new Refused('busy');
   // What core says of a value it does not take (a phone number, a file too large), in its words.
