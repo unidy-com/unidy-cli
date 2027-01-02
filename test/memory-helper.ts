@@ -32,6 +32,8 @@ export class MemoryComputer {
   readonly shown: string[] = [];
   // The person cancels the dialog.
   declining = false;
+  // The ops this computer fails, as a locked keychain or a broken chip does.
+  readonly failing = new Set<string>();
 
   constructor(readonly computer: Computer = MAC) {}
 
@@ -41,6 +43,7 @@ export class MemoryComputer {
     const channel: Channel = {
       call: async (op, params) => {
         this.asked.push(op);
+        if (this.failing.has(op)) throw new HelperError('failed');
         const name = typeof params.name === 'string' ? params.name : '';
         if (name !== '' && prefix !== undefined && !name.startsWith(prefix)) throw new HelperError('bad_request');
         switch (op) {

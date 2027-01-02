@@ -29,7 +29,7 @@ describe('unidy login (L1, L2, L4)', () => {
     const json = await world().signIn(['login', '--json']);
     expect(json.out.join('\n')).not.toContain('user_code=');
     expect(JSON.parse(json.out[0] as string)).toEqual({ verification_uri: 'https://id.unidy.com/device', user_code: 'BCDF-GHJK', expires_in: 300 });
-    expect(JSON.parse(json.out[1] as string)).toEqual({ signed_in: true, unidy_id: 'ana.torres', name: 'Ana Torres', key: 'hardware' });
+    expect(JSON.parse(json.out[1] as string)).toEqual({ signed_in: true, unidy_id: 'ana.torres', name: 'Ana Torres', key: 'hardware', earlier_ended: null });
   });
 
   it('asks as the public client of the command line, for its scopes, naming the computer', async () => {
@@ -130,6 +130,14 @@ describe('unidy login (L1, L2, L4)', () => {
     expect(out).toEqual([]);
     expect(err).toEqual(['Unidy did not answer, so you are not signed in yet. Check your connection and run the command again.']);
     expect(odd.mac.keys.size).toBe(0);
+  });
+
+  it('shows the link without its control characters', async () => {
+    const w = world();
+    w.id.verificationUri = 'https://id.unidy.com/device\u001b[2J\u202e';
+    expect((await w.signIn()).out[0]).toBe('Open https://id.unidy.com/device [2J in your browser and sign in with your second step.');
+    const json = await w.signIn(['login', '--json']);
+    expect(JSON.parse(json.out[0] as string).verification_uri).toBe('https://id.unidy.com/device [2J');
   });
 
   it('prints what Unidy answers without its control characters', async () => {
@@ -282,6 +290,60 @@ describe('where the sign-in is kept (T1, T2)', () => {
     expect(exit).toBe(EXIT_OK);
     expect(out.at(-1)).toBe('Unidy did not answer to end the earlier sign-in of this computer: to be sure, end it in Signed-in devices, in the Unidy app.');
     expect(w.id.grants.map((g) => g.ended)).toEqual([false, false]);
+  });
+
+  it('tells a script whether the earlier session was ended', async () => {
+    const w = world();
+    await w.signIn();
+    expect(JSON.parse((await w.signIn(['login', '--json'])).out.at(-1) as string).earlier_ended).toBe(true);
+    w.id.busy = '/cli/revoke';
+    expect(JSON.parse((await w.signIn(['login', '--json'])).out.at(-1) as string).earlier_ended).toBe(false);
+  });
+
+  it('ends at Unidy a sign-in the keychain did not keep, and removes its key', async () => {
+    const w = world();
+    w.mac.failing.add('item.set');
+    const { exit, err } = await w.signIn();
+    expect(exit).toBe(EXIT_FAILED);
+    expect(err).toEqual([
+      'This computer did not keep the new sign-in: unlock your keychain, then run the command again. The new sign-in was ended at Unidy. Its key was removed from this computer.',
+    ]);
+    expect(w.id.grants.map((g) => g.ended)).toEqual([true]);
+    expect([w.mac.items.size, w.mac.keys.size, w.mac.approvalKeys.size]).toEqual([0, 0, 0]);
+  });
+
+  it('says where to end a sign-in the keychain did not keep and Unidy did not end', async () => {
+    const w = world();
+    w.mac.failing.add('item.set');
+    w.id.busy = '/cli/revoke';
+    const { exit, err } = await w.signIn();
+    expect(exit).toBe(EXIT_FAILED);
+    expect(err).toEqual([
+      'This computer did not keep the new sign-in: unlock your keychain, then run the command again. Unidy did not answer to end the new sign-in: end it in Signed-in devices, in the Unidy app. Its key was removed from this computer.',
+    ]);
+    expect(w.id.grants.map((g) => g.ended)).toEqual([false]);
+    expect(w.mac.keys.size).toBe(0);
+  });
+
+  it('says so when the key of a sign-in that was not kept could not be removed', async () => {
+    const w = world();
+    w.mac.failing.add('item.set').add('key.delete');
+    const { err } = await w.signIn();
+    expect(err[0]).toContain('The new sign-in was ended at Unidy. Its key stays on this computer and opens nothing without the sign-in.');
+    expect(w.id.grants.map((g) => g.ended)).toEqual([true]);
+  });
+
+  it('leaves the earlier sign-in working when the keychain did not keep the new one', async () => {
+    const w = world();
+    await w.signIn();
+    const before = w.mac.kept();
+    w.mac.failing.add('item.set');
+    expect((await w.signIn()).exit).toBe(EXIT_FAILED);
+    expect(w.mac.kept()).toEqual(before);
+    expect([...w.mac.keys.keys()]).toEqual([before?.key]);
+    expect(w.mac.approvalKeys.size).toBe(1);
+    expect(w.id.grants.map((g) => g.ended)).toEqual([false, true]);
+    expect((await w.unidy(['whoami'])).exit).toBe(EXIT_OK);
   });
 });
 

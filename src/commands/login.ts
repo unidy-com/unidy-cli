@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { plain } from '../plain.ts';
+import type { Keychain } from '../session/keychain.ts';
 import { Malformed, OAuth, OAuthError, Unreachable, type Tokens } from '../session/oauth.ts';
 import type { Profile } from '../session/profile.ts';
 import { exclusively, signer } from '../session/session.ts';
-import { approvalName, load, save, type Kept } from '../session/store.ts';
+import { approvalName, forget, load, save, type Kept } from '../session/store.ts';
 import { text } from '../text.ts';
 import { CommandError, type Context, type Result } from '../types.ts';
 import { identity } from './whoami.ts';
@@ -40,14 +41,15 @@ export function login(profile: Profile): (ctx: Context) => Promise<Result> {
         ...(approvalKey === undefined ? {} : { approvalKey }),
       });
       const code = userCode(started.userCode);
+      const uri = plain(started.verificationUri);
       ctx.say({
         lines: [
-          text('login.open', { uri: started.verificationUri }),
+          text('login.open', { uri }),
           text('login.code', { code }),
           text('login.only'),
           text('login.waiting', { minutes: Math.max(1, Math.floor(started.expiresInSeconds / 60)) }),
         ],
-        data: { verification_uri: started.verificationUri, user_code: code, expires_in: started.expiresInSeconds },
+        data: { verification_uri: uri, user_code: code, expires_in: started.expiresInSeconds },
       });
       tokens = await oauth.wait(mine, started);
     } catch (error) {
@@ -73,16 +75,21 @@ export function login(profile: Profile): (ctx: Context) => Promise<Result> {
     };
     // Signing in again renews it: the earlier session is ended, and its key removed. No other
     // unidy renews or signs out meanwhile.
+    // Whether the earlier one was ended; undefined when there was none.
+    let saved = false;
     const earlierEnded = await exclusively(ctx.stateDir, profile, ctx.clock, async () => {
       const previous = await load(helper, profile);
       await save(helper, profile, kept);
-      if (previous === undefined) return true;
+      saved = true;
+      if (previous === undefined) return undefined;
       const ended = await oauth.revoke(signer(helper, previous), previous.refreshToken).then(
         () => true,
         () => false,
       );
       await helper.deleteKey(previous.key);
       return ended;
+    }).catch(async (error: unknown) => {
+      throw saved ? error : await notKept(helper, profile, oauth, kept);
     });
 
     const who = await identity(ctx, profile).catch(() => undefined);
@@ -92,10 +99,28 @@ export function login(profile: Profile): (ctx: Context) => Promise<Result> {
         ? agents ? text('login.agentsDoneUnnamed') : text('login.doneUnnamed')
         : agents ? text('login.agentsDone', { name: who.name, unidyId: who.unidyId }) : text('login.done', { name: who.name, unidyId: who.unidyId });
     return {
-      lines: [done, agents ? text('login.agentsStay') : text('login.stays'), ...(earlierEnded ? [] : [text('login.earlierStays')])],
-      data: { signed_in: true, unidy_id: who?.unidyId ?? null, name: who?.name ?? null, key: key.hardware ? 'hardware' : 'software' },
+      lines: [done, agents ? text('login.agentsStay') : text('login.stays'), ...(earlierEnded === false ? [text('login.earlierStays')] : [])],
+      data: { signed_in: true, unidy_id: who?.unidyId ?? null, name: who?.name ?? null, key: key.hardware ? 'hardware' : 'software', earlier_ended: earlierEnded ?? null },
     };
   };
+}
+
+// The person allowed a sign-in this computer could not keep: it is ended at Unidy and its key
+// removed, each tried whatever became of the other, and the person is told what was done. An
+// earlier sign-in still kept here stays as it was.
+async function notKept(helper: Keychain, profile: Profile, oauth: OAuth, kept: Kept): Promise<CommandError> {
+  const done = (work: Promise<void>): Promise<boolean> => work.then(() => true, () => false);
+  const ended = await done(oauth.revoke(signer(helper, kept), kept.refreshToken));
+  const removed = await done(helper.deleteKey(kept.key));
+  await done(
+    load(helper, profile).then(async (here) => {
+      // A keychain can fail after writing: what it holds of this sign-in goes too.
+      if (here === undefined || here.key === kept.key) await forget(helper, profile, undefined);
+    }),
+  );
+  return new CommandError(
+    [text('login.notKept'), ended ? text('login.newEnded') : text('login.newStays'), removed ? text('login.keyRemoved') : text('login.keyStays')].join(' '),
+  );
 }
 
 async function agreeToSoftwareKey(ctx: Context): Promise<void> {

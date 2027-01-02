@@ -84,7 +84,10 @@ and say so when run.
 - **Your session stays in your computer's keychain** (the Mac's Keychain, Windows' Credential
   Manager, Linux's Secret Service), never in a file, and is bound to a key that never leaves the
   computer: in the Secure Enclave on a Mac and in the TPM on Windows. Without a keychain, `unidy`
-  does not sign in. Where the computer has no security chip to lock the key away (Linux, and a
+  does not sign in, and if the keychain refuses a sign-in you have just allowed, `unidy` ends it at
+  Unidy, removes its key and tells you; if Unidy does not answer, it says where to end it. Signing in
+  again ends the earlier sign-in of the computer: with `--json`, `earlier_ended` is `true`, `false`
+  when Unidy did not answer, or `null` when there was none. Where the computer has no security chip to lock the key away (Linux, and a
   Windows PC without a TPM 2.0), the key is kept in software: `unidy login` says so and asks for
   your yes, that sign-in lasts 30 days, and it opens no passwords or codes.
 - **Every request proves it comes from your computer**: it carries a short proof signed by that
