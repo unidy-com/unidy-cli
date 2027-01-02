@@ -1,4 +1,4 @@
-import type { Core, Labelled } from '../core/core.ts';
+import type { Core, Labelled, NewValue } from '../core/core.ts';
 import { HttpCore } from '../core/http.ts';
 import { plain } from '../plain.ts';
 import { CLI } from '../session/profile.ts';
@@ -10,6 +10,13 @@ import type { Context } from '../types.ts';
 export async function coreOf(ctx: Context): Promise<Core> {
   const { helper } = await ctx.helper();
   return new HttpCore(new Session(helper, ctx.http, ctx.clock, CLI, ctx.stateDir), ctx.clock);
+}
+
+// A phone number or an email as it is typed, with its label before it when it has one:
+// `work:+34 600 000 000`. Core knows which labels there are.
+export function newValue(typed: string): NewValue {
+  const [, label, value] = /^([a-z]+):(.+)$/.exec(typed) ?? [];
+  return label === undefined || value === undefined ? { value: typed } : { value, label };
 }
 
 // What is said after a value: its label, and that it is kept as the person wrote it.

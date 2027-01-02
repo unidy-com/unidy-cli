@@ -3,7 +3,7 @@ import { table } from './table.ts';
 import { text } from './text.ts';
 import { CommandError } from './types.ts';
 
-export type Kind = 'document' | 'contact' | 'card' | 'share';
+export type Kind = 'document' | 'contact' | 'card' | 'share' | 'address';
 
 // The one thing the person means by what they typed: its id, its name, or a part of its name
 // that only one has. Several matches are listed with their ids; nothing is ever guessed.
@@ -33,5 +33,7 @@ function none(kind: Kind, typed: string): string {
       return text('pick.none.card', { typed });
     case 'share':
       return text('pick.none.share', { typed });
+    case 'address':
+      return text('pick.none.address', { typed });
   }
 }

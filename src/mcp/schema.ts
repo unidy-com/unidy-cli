@@ -1,8 +1,8 @@
 // The JSON Schema subset the tools use, and its check: an argument the schema does not name, a
 // wrong type or a missing field is refused before a tool runs.
 export type Schema =
-  | { type: 'string'; description: string; maxLength: number; minLength?: number }
-  | { type: 'array'; description: string; items: { type: 'string'; maxLength: number }; maxItems: number }
+  | { type: 'string'; description: string; maxLength: number; minLength?: number; enum?: readonly string[] }
+  | { type: 'array'; description: string; items: Schema; maxItems: number }
   | { type: 'object'; properties: Readonly<Record<string, Schema>>; required: readonly string[]; additionalProperties: false };
 
 export function check(schema: Schema, value: unknown, path = 'arguments'): string | undefined {
@@ -11,12 +11,13 @@ export function check(schema: Schema, value: unknown, path = 'arguments'): strin
       if (typeof value !== 'string') return `${path} must be a string`;
       if (value.length > schema.maxLength) return `${path} is longer than ${schema.maxLength}`;
       if (value.length < (schema.minLength ?? 0)) return `${path} is shorter than ${schema.minLength}`;
+      if (schema.enum?.includes(value) === false) return `${path} must be one of ${schema.enum.join(', ')}`;
       return undefined;
     case 'array':
       if (!Array.isArray(value)) return `${path} must be an array`;
       if (value.length > schema.maxItems) return `${path} has more than ${schema.maxItems} items`;
       for (const [i, item] of value.entries()) {
-        const problem = check({ type: 'string', description: '', maxLength: schema.items.maxLength }, item, `${path}[${i}]`);
+        const problem = check(schema.items, item, `${path}[${i}]`);
         if (problem !== undefined) return problem;
       }
       return undefined;

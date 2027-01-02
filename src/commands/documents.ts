@@ -30,13 +30,18 @@ export async function documentsList(ctx: Context): Promise<Result> {
   };
 }
 
-// Saves a copy in the folder unidy runs in, never over a file that is there.
+// Saves the document's files in the folder unidy runs in, never over a file that is there.
 export async function documentsGet(ctx: Context, input: Input): Promise<Result> {
   const core = await coreOf(ctx);
   const document = await pickDocument(core, input.positionals[0] as string);
-  const copy = await core.documentCopy(document.id);
-  const file = await save(ctx.cwd, fileName(copy.name, copy.mimeType), copy.bytes);
-  return { lines: [text('documents.saved', { name: plain(document.name, 80), file })], data: { document: documentData(document), file: join(ctx.cwd, file) } };
+  const saved: string[] = [];
+  for (const { id } of await core.documentFiles(document.id)) {
+    const file = await core.documentFile(document.id, id);
+    saved.push(await save(ctx.cwd, fileName(file.name, file.mimeType), file.bytes));
+  }
+  const name = plain(document.name, 80);
+  if (saved.length === 0) throw new CommandError(text('documents.empty', { name }));
+  return { lines: saved.map((file) => text('documents.saved', { name, file })), data: { document: documentData(document), files: saved.map((file) => join(ctx.cwd, file)) } };
 }
 
 export async function documentsAdd(ctx: Context, input: Input): Promise<Result> {

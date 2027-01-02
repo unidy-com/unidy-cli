@@ -23,7 +23,7 @@ export async function shareDocument(ctx: Context, input: Input): Promise<Result>
   const done = await makeChange(ctx, input, core, { action: 'share', documentId: document.id, recipient: to.address, ...(message === undefined ? {} : { message }) });
   if (done.action !== 'share') throw new CommandError(text('api.failed'));
   return {
-    lines: [text('share.done', { document: plain(document.name, 80), recipient: plain(to.name, 80) })],
+    lines: [text('share.done', { document: plain(document.name, 80), recipient: plain(to.name || to.address, 80) })],
     data: { share: { id: done.shareId, document: document.name, recipient: to.address } },
   };
 }

@@ -28,7 +28,9 @@ export function commandTree(): Command {
   const yes: OptionSpec = { name: 'yes', type: 'boolean', summary: text('opt.yes') };
   const several = (name: string, value: string, summary: string): OptionSpec => ({ name, type: 'string', value, summary, multiple: true });
   const contactFields: OptionSpec[] = [
-    { name: 'name', type: 'string', value: text('arg.name'), summary: text('opt.contactName') },
+    { name: 'first-name', type: 'string', value: text('arg.name'), summary: text('opt.contactFirstName') },
+    { name: 'last-name', type: 'string', value: text('arg.name'), summary: text('opt.contactLastName') },
+    { name: 'company', type: 'string', value: text('arg.name'), summary: text('opt.company') },
     several('phone', text('arg.number'), text('opt.phone')),
     several('email', text('arg.address'), text('opt.email')),
   ];
@@ -125,13 +127,19 @@ export function commandTree(): Command {
             name: 'update',
             summary: text('cmd.details.update'),
             options: [
-              { name: 'name', type: 'string', value: text('arg.name'), summary: text('opt.detailsName') },
+              { name: 'first-name', type: 'string', value: text('arg.name'), summary: text('opt.firstName') },
+              { name: 'middle-name', type: 'string', value: text('arg.name'), summary: text('opt.middleName') },
+              { name: 'last-name', type: 'string', value: text('arg.name'), summary: text('opt.lastName') },
               { name: 'birth-date', type: 'string', value: text('arg.date'), summary: text('opt.birthDate') },
               several('add-phone', text('arg.number'), text('opt.addPhone')),
               several('remove-phone', text('arg.number'), text('opt.removePhone')),
               several('add-email', text('arg.address'), text('opt.addEmail')),
               several('remove-email', text('arg.address'), text('opt.removeEmail')),
               several('add-address', text('arg.text'), text('opt.addAddress')),
+              { name: 'city', type: 'string', value: text('arg.text'), summary: text('opt.city') },
+              { name: 'region', type: 'string', value: text('arg.text'), summary: text('opt.region') },
+              { name: 'postal-code', type: 'string', value: text('arg.text'), summary: text('opt.postalCode') },
+              { name: 'country', type: 'string', value: text('arg.text'), summary: text('opt.country') },
               several('remove-address', text('arg.text'), text('opt.removeAddress')),
               yes,
             ],

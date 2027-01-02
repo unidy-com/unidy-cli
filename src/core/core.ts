@@ -20,7 +20,8 @@ export interface Details {
   name: string;
   emails: Labelled[];
   phones: Labelled[];
-  addresses: Labelled[];
+  // Each with the id that removes it.
+  addresses: (Labelled & { id: string })[];
   birthDate?: string;
 }
 
@@ -31,6 +32,7 @@ export interface DocumentSummary {
   expiresOn?: string;
 }
 
+// A document's file: the person's own, or a copy made for an agent.
 export interface DocumentCopy {
   name: string;
   mimeType: string;
@@ -73,18 +75,45 @@ export interface Limits {
   documentBytes: number;
 }
 
+// A phone number or an email as it is added; core says `other` when it has no label.
+export interface NewValue {
+  value: string;
+  label?: string;
+}
+
+export interface NewAddress {
+  lines: string[];
+  city: string;
+  region?: string;
+  postalCode?: string;
+  country: string;
+}
+
+// What is given of a contact, and only that: an update adds the phones and emails, and sets the
+// names and the company; it removes nothing.
+export interface ContactFields {
+  firstName?: string;
+  lastName?: string;
+  company?: string;
+  phones?: NewValue[];
+  emails?: NewValue[];
+}
+
 export type Change =
   | { action: 'share'; documentId: string; recipient: string; message?: string }
+  // A copy of a document for an agent; the person's own terminal takes the file itself.
+  | { action: 'copy'; documentId: string }
   | { action: 'share.end'; shareId: string }
-  | { action: 'contact.add'; name: string; phones: string[]; emails: string[] }
-  | { action: 'contact.update'; contactId: string; name: string; phones: string[]; emails: string[] }
+  | ({ action: 'contact.add' } & ContactFields)
+  | ({ action: 'contact.update'; contactId: string } & ContactFields)
   // `fileName` is the real file's own name, after any link is followed: what the person sees first.
   | { action: 'document.add'; fileName: string; name: string; kind?: string; mimeType: string; sha256: string; size: number }
   | {
       action: 'details.update';
-      name?: string;
+      name?: { first?: string; middle?: string; last?: string };
       birthDate?: string;
-      add: { phones: string[]; emails: string[]; addresses: string[] };
+      add: { phones: NewValue[]; emails: NewValue[]; addresses: NewAddress[] };
+      // The addresses by their ids.
       remove: { phones: string[]; emails: string[]; addresses: string[] };
     };
 
@@ -102,6 +131,7 @@ export type Approval = { signature: Buffer } | { inUnidy: true };
 
 export type Committed =
   | { action: 'share'; shareId: string }
+  | { action: 'copy'; shareId: string; copy: DocumentCopy }
   | { action: 'share.end' }
   | { action: 'contact.add' | 'contact.update'; contact: Contact }
   | { action: 'document.add'; document: DocumentSummary }
@@ -124,7 +154,9 @@ export interface Core {
   details(): Promise<Details>;
   documents(): Promise<DocumentSummary[]>;
   document(id: string): Promise<DocumentSummary | undefined>;
-  documentCopy(id: string): Promise<DocumentCopy>;
+  // The person's own files of a document, for unidy only: an agent asks for a copy, as a change.
+  documentFiles(id: string): Promise<{ id: string; name: string }[]>;
+  documentFile(documentId: string, fileId: string): Promise<DocumentCopy>;
   contacts(query: string | undefined): Promise<Contact[]>;
   contact(id: string): Promise<Contact | undefined>;
   cards(): Promise<Card[]>;

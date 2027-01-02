@@ -96,7 +96,7 @@ describe('the tools (A2)', () => {
     expect(tools.map((t) => [t.name, t.annotations.readOnlyHint, t.annotations.destructiveHint])).toEqual([
       ['read_details', true, false],
       ['list_documents', true, false],
-      ['read_document', true, false],
+      ['read_document', false, true],
       ['list_contacts', true, false],
       ['list_cards', true, false],
       ['save_contact', false, true],
@@ -127,7 +127,7 @@ describe('what the tools return: named fields only (A1)', () => {
       name: 'Ana Pérez',
       emails: [{ value: 'ana@example.com', label: 'home' }],
       phones: [{ value: '+34 600 000 000' }],
-      addresses: [],
+      addresses: [{ value: 'Calle Mayor 1, 28013 Madrid, ES', label: 'home' }],
       birth_date: '1990-05-04',
     });
     expect(r.structuredContent).toEqual({ data: dataOf(r) });
@@ -145,11 +145,15 @@ describe('what the tools return: named fields only (A1)', () => {
     await s.close();
   });
 
-  it('gives a copy of one document', async () => {
-    const { s } = setup();
+  it('gives a copy of one document once the person approves it', async () => {
+    const { s, fake, core } = setup();
     const r = await s.call('read_document', { document_id: 'd1' });
     expect(dataOf(r)).toEqual({ document: { id: 'd1', name: 'Lease 2026', kind: 'lease', expires_on: '2027-01-31' }, file: 'Lease 2026.pdf' });
     expect(Buffer.from(r.content[1]?.resource?.blob ?? '', 'base64').toString()).toBe('%PDF-1.7 copy');
+    expect(fake.shown).toEqual(['Give the AI agent on this computer a copy of “Lease 2026”?']);
+    fake.decline();
+    expect((await s.call('read_document', { document_id: 'd1' })).isError).toBe(true);
+    expect(core.committed.map((c) => c.change)).toEqual([{ action: 'copy', documentId: 'd1' }]);
     expect((await s.call('read_document', { document_id: 'nope' })).isError).toBe(true);
     await s.close();
   });
@@ -172,8 +176,8 @@ describe('what the tools return: named fields only (A1)', () => {
       contacts: [{ id: 'c3', name: 'Voicemail', phones: [{ value: '*123#', as_written: true }, { value: '+34 655 555 555' }], emails: [] }],
     });
     expect(TOOLS.find((t) => t.name === 'list_contacts')?.description).toContain('as_written');
-    expect((await s.request('tools/call', { name: 'save_contact', arguments: { name: 'Eva', as_written: true } })).error).toBeDefined();
-    expect((await s.request('tools/call', { name: 'save_contact', arguments: { name: 'Eva', phones: [{ value: '*123#', as_written: true }] } })).error).toBeDefined();
+    expect((await s.request('tools/call', { name: 'save_contact', arguments: { first_name: 'Eva', as_written: true } })).error).toBeDefined();
+    expect((await s.request('tools/call', { name: 'save_contact', arguments: { first_name: 'Eva', phones: [{ value: '*123#', as_written: true }] } })).error).toBeDefined();
     expect(core.committed).toEqual([]);
     await s.close();
   });
@@ -184,7 +188,7 @@ describe('what the tools return: named fields only (A1)', () => {
       ['read_details', 'list_documents', 'list_contacts', 'list_cards'].map((name) => s.call(name)),
     );
     answers.push(await s.call('read_document', { document_id: 'd1' }));
-    answers.push(await s.call('save_contact', { name: 'Eva', phones: ['+34 633 333 333'] }));
+    answers.push(await s.call('save_contact', { first_name: 'Eva', phones: [{ value: '+34 633 333 333' }] }));
     const all = JSON.stringify(answers);
     for (const [field, value] of Object.entries(SECRETS)) {
       expect(all, field).not.toContain(value);
@@ -264,19 +268,29 @@ describe('changes, approved by the person where the agent cannot answer (A3, A3a
 
   it('asks in the Unidy app on a computer without its own dialog', async () => {
     const { s, core } = setup(inUnidyApprover);
-    expect((await s.call('save_contact', { name: 'Eva', emails: ['eva@example.com'] })).isError).toBeUndefined();
+    expect((await s.call('save_contact', { first_name: 'Eva', emails: [{ value: 'eva@example.com' }] })).isError).toBeUndefined();
     core.phoneApproves = false;
-    expect((await s.call('save_contact', { name: 'Leo' })).isError).toBe(true);
-    expect(core.committed.map((c) => c.change)).toEqual([{ action: 'contact.add', name: 'Eva', phones: [], emails: ['eva@example.com'] }]);
+    expect((await s.call('save_contact', { first_name: 'Leo' })).isError).toBe(true);
+    expect(core.committed.map((c) => c.change)).toEqual([{ action: 'contact.add', firstName: 'Eva', emails: [{ value: 'eva@example.com' }] }]);
     await s.close();
   });
 
-  it('adds and updates a contact, saying what changes', async () => {
-    const { s, fake } = setup();
-    await s.call('save_contact', { name: 'Eva', phones: ['+34 633 333 333'], emails: ['eva@example.com'] });
-    await s.call('save_contact', { contact_id: 'c2', name: 'Marta Soler Puig' });
-    expect((await s.call('save_contact', { contact_id: 'nope', name: 'X' })).isError).toBe(true);
-    expect(fake.shown).toEqual(['Add Eva to your contacts?', 'Change your contact c2 to Marta Soler Puig?']);
+  it('adds and updates a contact, sending only what is given', async () => {
+    const { s, core, fake } = setup();
+    await s.call('save_contact', { first_name: 'Eva', company: 'Mas & Co', phones: [{ value: '+34 633 333 333', label: 'work' }] });
+    await s.call('save_contact', { contact_id: 'c1', emails: [{ value: 'joseph@work.example' }] });
+    await s.call('save_contact', { contact_id: 'c2', last_name: 'Soler Puig' });
+    expect((await s.call('save_contact', { contact_id: 'nope', first_name: 'X' })).isError).toBe(true);
+    expect((await s.call('save_contact', { phones: [{ value: '+34 633 333 333' }] })).isError).toBe(true);
+    expect((await s.call('save_contact', { contact_id: 'c1' })).isError).toBe(true);
+    expect((await s.request('tools/call', { name: 'save_contact', arguments: { first_name: 'Eva', phones: [{ value: '+34 633 333 333', label: 'boat' }] } })).error).toBeDefined();
+    expect((await s.request('tools/call', { name: 'save_contact', arguments: { first_name: 'Eva', phones: ['+34 633 333 333'] } })).error).toBeDefined();
+    expect(core.committed.map((c) => c.change)).toEqual([
+      { action: 'contact.add', firstName: 'Eva', company: 'Mas & Co', phones: [{ value: '+34 633 333 333', label: 'work' }] },
+      { action: 'contact.update', contactId: 'c1', emails: [{ value: 'joseph@work.example' }] },
+      { action: 'contact.update', contactId: 'c2', lastName: 'Soler Puig' },
+    ]);
+    expect(fake.shown).toEqual(['Add Eva to your contacts with +34 633 333 333?', 'Change your contact c1 with joseph@work.example?', 'Change your contact c2 to Soler Puig?']);
     await s.close();
   });
 

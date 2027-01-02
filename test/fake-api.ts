@@ -1,12 +1,14 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { Declined, type Change, type Committed, type Contact, type Labelled } from '../src/core/core.ts';
+import { Declined, type Change, type Committed, type Contact, type Details, type DocumentCopy, type Labelled } from '../src/core/core.ts';
 import type { FakeCore } from './fake-core.ts';
+import { bodyOf, Invalid } from './contract.ts';
 import type { ApiRequest } from './fake-identity.ts';
 
 // Unidy's API for the command line (`/cli/api`), as unidy expects it, over a fake core: each
 // route asks for its scope, a change is prepared and committed with the approval of the key the
 // sign-in registered, or after the person answers in the Unidy app; a document's file is taken
-// only once its change is approved, and only the file whose digest was approved.
+// only once its change is approved, and only the file whose digest was approved. A change's body is
+// taken as the contract writes it (contract.ts): an unknown, missing or mistyped field is refused.
 export class FakeApi {
   readonly calls: string[] = [];
   // What the person does in the Unidy app with a change that waits there.
@@ -17,6 +19,8 @@ export class FakeApi {
   private readonly waiting = new Set<string>();
   // Changes approved that wait for their file.
   private readonly approved = new Map<string, { signature: Buffer } | { inUnidy: true }>();
+  // Copies made, each taken once.
+  private readonly copies = new Map<string, DocumentCopy>();
 
   constructor(readonly core: FakeCore) {}
 
@@ -24,8 +28,8 @@ export class FakeApi {
     this.calls.push(`${r.method} ${r.path}`);
     if (this.fails !== undefined) return json(this.fails.status, this.fails.body);
     const needs = (scope: string): Response | undefined => (r.scopes.includes(scope) ? undefined : json(403, { error: 'insufficient_scope' }));
-    const [, first, id, last] = r.path.split('/').map(decodeURIComponent);
-    const route = `${r.method} /${first}${id === undefined ? '' : '/:id'}${last === undefined ? '' : `/${last}`}`;
+    const [, first, id, last, file] = r.path.split('/').map(decodeURIComponent);
+    const route = `${r.method} /${first}${id === undefined ? '' : '/:id'}${last === undefined ? '' : `/${last}`}${file === undefined ? '' : '/:file'}`;
     // The approval key this sign-in registered, if its computer has one.
     this.core.approvalKey = r.form.approval_key === undefined ? undefined : createPublicKey({ key: JSON.parse(r.form.approval_key) as never, format: 'jwk' });
 
@@ -36,15 +40,14 @@ export class FakeApi {
         return needs('documents.list') ?? json(200, { documents: (await this.core.documents()).map(document) });
       case 'GET /documents/:id': {
         const found = await this.core.document(id as string);
-        return needs('documents.list') ?? (found === undefined ? json(404, { error: 'not_found' }) : json(200, document(found)));
+        return needs('documents.list') ?? (found === undefined ? json(404, { error: 'not_found' }) : json(200, { ...document(found), files: await this.core.documentFiles(found.id) }));
       }
-      case 'POST /documents/:id/copies': {
+      case 'GET /documents/:id/files/:file': {
         const refused = needs('documents.read');
         if (refused !== undefined) return refused;
+        if (r.clientId !== 'unidy-cli') return json(403, { error: 'not_this_client' });
         if (id === 'd3') return json(403, { error: 'pin_required' });
-        const copy = await this.core.documentCopy();
-        const name = id === 'evil' ? '../../.ssh/authorized_keys' : copy.name;
-        return new Response(new Uint8Array(copy.bytes), { status: 200, headers: { 'content-type': copy.mimeType, 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` } });
+        return download(await this.core.documentFile(id as string, file as string));
       }
       case 'GET /contacts':
         return needs('contacts.read') ?? json(200, { contacts: (await this.core.contacts(r.query.get('query') ?? undefined)).map(contact) });
@@ -58,20 +61,34 @@ export class FakeApi {
         return needs('shares.read') ?? json(200, { shares: (await this.core.shares()).map((s) => ({ ...s, shared_on: s.sharedOn, ends_on: (s as { endsOn?: string }).endsOn })) });
       case 'GET /recipients': {
         const address = r.query.get('address') ?? '';
-        if (!address.includes('@') && !/^[a-z0-9.]+$/.test(address)) return json(422, { error: 'invalid', message: `Unidy knows no one at “${address}”. Give an email address or a Unidy ID.` });
+        if (!address.includes('@')) return json(422, { error: 'invalid', message: `“${address}” is not an email address.`, field: 'address' });
         const to = await this.core.recipient(address);
         return needs('documents.share') ?? json(200, { name: to.name, address: to.address, is_new: to.isNew });
       }
       case 'GET /limits':
         return json(200, { document_bytes: this.core.documentBytes });
       case 'POST /changes': {
-        const change = unwire(r.json);
+        let change: Change;
+        try {
+          change = bodyOf(r.json);
+        } catch (error) {
+          if (error instanceof Invalid) return json(422, { error: 'invalid', message: `Unidy does not take “${error.field}” as it is.`, field: error.field });
+          throw error;
+        }
         const refused = needs(SCOPE[change.action]);
         if (refused !== undefined) return refused;
+        const only = ONLY[change.action];
+        if (only !== undefined && r.clientId !== only) return json(403, { error: 'not_this_client' });
+        if (change.action === 'copy' && change.documentId === 'd3') return json(403, { error: 'pin_required' });
         if (change.action === 'document.add' && change.size > this.core.documentBytes) return json(413, { error: 'too_large', message: 'A document can be up to 1 MB.' });
         const prepared = await this.core.prepare(change);
         this.changes.set(prepared.id, change);
         return json(200, { id: prepared.id, statement: prepared.statement, nonce: prepared.nonce.toString('base64'), signature: prepared.signature.toString('base64url') });
+      }
+      case 'GET /changes/:id/file': {
+        const copy = this.copies.get(id as string);
+        this.copies.delete(id as string);
+        return copy === undefined ? json(404, { error: 'not_found' }) : download(copy);
       }
       case 'PUT /changes/:id/file': {
         const change = this.changes.get(id as string);
@@ -125,7 +142,9 @@ export class FakeApi {
   private async finish(id: string, approval: { signature: Buffer } | { inUnidy: true }, file?: Buffer): Promise<Response> {
     this.core.phoneApproves = true;
     try {
-      return json(200, { status: 'done', result: wire(await this.core.commit(id, approval, file)) });
+      const done = await this.core.commit(id, approval, file);
+      if (done.action === 'copy') this.copies.set(id, done.copy);
+      return json(200, { status: 'done', ...(done.action === 'copy' ? { file: 'ready' } : {}), result: wire(done) });
     } catch (error) {
       return error instanceof Declined ? json(200, { status: 'declined' }) : json(403, { error: 'approval_refused' });
     }
@@ -134,6 +153,7 @@ export class FakeApi {
 
 const SCOPE: Record<Change['action'], string> = {
   share: 'documents.share',
+  copy: 'documents.read',
   'share.end': 'shares.end',
   'contact.add': 'contacts.write',
   'contact.update': 'contacts.write',
@@ -141,35 +161,16 @@ const SCOPE: Record<Change['action'], string> = {
   'details.update': 'details.write',
 };
 
-function unwire(a: Record<string, unknown>): Change {
-  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
-  const lists = (v: unknown) => {
-    const o = (v ?? {}) as Record<string, unknown>;
-    return { phones: strings(o.phones), emails: strings(o.emails), addresses: strings(o.addresses) };
-  };
-  switch (a.action) {
-    case 'share':
-      return { action: 'share', documentId: String(a.document_id), recipient: String(a.recipient), ...(a.message === undefined ? {} : { message: String(a.message) }) };
-    case 'share.end':
-      return { action: 'share.end', shareId: String(a.share_id) };
-    case 'contact.add':
-      return { action: 'contact.add', name: String(a.name), phones: strings(a.phones), emails: strings(a.emails) };
-    case 'contact.update':
-      return { action: 'contact.update', contactId: String(a.contact_id), name: String(a.name), phones: strings(a.phones), emails: strings(a.emails) };
-    case 'document.add':
-      return { action: 'document.add', fileName: String(a.file_name), name: String(a.name), ...(a.kind === undefined ? {} : { kind: String(a.kind) }), mimeType: String(a.mime_type), sha256: String(a.sha256), size: Number(a.size) };
-    case 'details.update':
-      return { action: 'details.update', ...(a.name === undefined ? {} : { name: String(a.name) }), ...(a.birth_date === undefined ? {} : { birthDate: String(a.birth_date) }), add: lists(a.add), remove: lists(a.remove) };
-    default:
-      throw new Error('unknown change');
-  }
-}
+// The changes core takes from one of the two clients only.
+const ONLY: Partial<Record<Change['action'], string>> = { copy: 'unidy-cli-agent', 'details.update': 'unidy-cli' };
 
 // Whole objects, with whatever else the fake core carries: the client must copy only what it names.
 function wire(c: Committed): Record<string, unknown> {
   switch (c.action) {
     case 'share':
       return { action: 'share', share_id: c.shareId };
+    case 'copy':
+      return { action: 'copy', share_id: c.shareId };
     case 'share.end':
       return { action: 'share.end' };
     case 'contact.add':
@@ -182,7 +183,11 @@ function wire(c: Committed): Record<string, unknown> {
   }
 }
 
-function details(d: { name: string; emails: Labelled[]; phones: Labelled[]; addresses: Labelled[]; birthDate?: string }): Record<string, unknown> {
+function download(copy: DocumentCopy): Response {
+  return new Response(new Uint8Array(copy.bytes), { status: 200, headers: { 'content-type': copy.mimeType, 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(copy.name)}` } });
+}
+
+function details(d: Details): Record<string, unknown> {
   return { ...d, birth_date: d.birthDate };
 }
 

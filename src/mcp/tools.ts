@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Approver } from '../core/approve.ts';
-import { Declined, type Card, type Change, type Committed, type Contact, type Core, type Details, type DocumentSummary, type Labelled } from '../core/core.ts';
+import { Declined, type Card, type Change, type Committed, type Contact, type ContactFields, type Core, type Details, type DocumentSummary, type Labelled, type NewValue } from '../core/core.ts';
 import { mimeType } from './files.ts';
 import type { Schema } from './schema.ts';
 
@@ -35,7 +35,8 @@ export interface Tool {
   description: string;
   inputSchema: Extract<Schema, { type: 'object' }>;
   readOnly: boolean;
-  // Cannot be undone by the same means: an update replaces, a share cannot be taken back.
+  // Cannot be undone by the same means: a name that is set takes the earlier one's place, and a
+  // copy or a share cannot be taken back.
   destructive: boolean;
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult>;
 }
@@ -48,7 +49,22 @@ const CHANGE_NOTE =
 
 const id = (description: string): Schema => ({ type: 'string', description, minLength: 1, maxLength: 64 });
 const NO_ARGUMENTS = { type: 'object', properties: {}, required: [], additionalProperties: false } as const;
-const strings = (description: string): Schema => ({ type: 'array', description, items: { type: 'string', maxLength: 200 }, maxItems: 20 });
+const name = (description: string, maxLength: number): Schema => ({ type: 'string', description, minLength: 1, maxLength });
+// Phone numbers or emails to add, as core takes them.
+const values = (description: string): Schema => ({
+  type: 'array',
+  description,
+  items: {
+    type: 'object',
+    properties: {
+      value: { type: 'string', description: 'The number or the address.', minLength: 1, maxLength: 254 },
+      label: { type: 'string', description: 'Which one it is; "other" when left out.', maxLength: 10, enum: ['mobile', 'home', 'work', 'other'] },
+    },
+    required: ['value'],
+    additionalProperties: false,
+  },
+  maxItems: 10,
+});
 
 export const TOOLS: readonly Tool[] = [
   {
@@ -73,7 +89,8 @@ export const TOOLS: readonly Tool[] = [
     name: 'read_document',
     title: 'Read a copy of a document',
     description:
-      'A copy of one document, by its id from list_documents, made now as the person\'s settings say (it may carry a mark). It is shared with you like any copy, and shows in the person\'s shared copies.' +
+      'A copy of one document, by its id from list_documents, as one marked PDF made for you once the person approves it. It shows in the person\'s shared copies.' +
+      CHANGE_NOTE +
       DATA_NOTE,
     inputSchema: {
       type: 'object',
@@ -81,13 +98,16 @@ export const TOOLS: readonly Tool[] = [
       required: ['document_id'],
       additionalProperties: false,
     },
-    readOnly: true,
-    destructive: false,
-    run: async (args, { core }) => {
+    readOnly: false,
+    destructive: true,
+    run: async (args, ctx) => {
       const documentId = args.document_id as string;
-      const summary = await core.document(documentId);
+      const summary = await ctx.core.document(documentId);
       if (summary === undefined) return failure('There is no document with this id. Use list_documents to find it.');
-      const copy = await core.documentCopy(documentId);
+      const done = await apply(ctx, { action: 'copy', documentId });
+      if (done === undefined) return declined();
+      if (done.action !== 'copy') return unexpected();
+      const { copy } = done;
       return {
         content: [
           { type: 'text', text: JSON.stringify({ data: { document: documentSummary(summary), file: copy.name } }) },
@@ -101,12 +121,12 @@ export const TOOLS: readonly Tool[] = [
     name: 'list_contacts',
     title: 'List your contacts',
     description:
-      "The person's contacts with their phone numbers and emails, all of them or those matching a name." +
+      "The person's contacts with their phone numbers and emails, all of them or those a name, a number or an email finds." +
       ' A value with "as_written" true is kept exactly as the person wrote it and is not a checked one: do not correct it, do not guess its country, and do not offer to send anything to it.' +
       DATA_NOTE,
     inputSchema: {
       type: 'object',
-      properties: { query: { type: 'string', description: 'Part of a name, to find only those contacts.', maxLength: 100 } },
+      properties: { query: { type: 'string', description: 'The start of a first name, a last name or a company, or a whole phone number or email, to find only those contacts.', maxLength: 100 } },
       required: [],
       additionalProperties: false,
     },
@@ -127,27 +147,36 @@ export const TOOLS: readonly Tool[] = [
     name: 'save_contact',
     title: 'Add or update a contact',
     description:
-      'Adds a contact, or with contact_id replaces that contact\'s name, phone numbers and emails with the ones given.' + CHANGE_NOTE,
+      'Adds a contact, with at least a first name, a last name or a company. With contact_id, adds phone numbers and emails to that contact, or sets its name or company. It removes nothing: give only what is new.' +
+      CHANGE_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
         contact_id: id('The id of the contact to update, from list_contacts; leave it out to add a new contact.'),
-        name: { type: 'string', description: "The contact's name.", minLength: 1, maxLength: 120 },
-        phones: strings('Phone numbers, in international form such as +34 600 000 000.'),
-        emails: strings('Email addresses.'),
+        first_name: name("The contact's first name.", 80),
+        last_name: name("The contact's last name.", 80),
+        company: name('The company, or where the person works.', 120),
+        phones: values('Phone numbers to add, in international form such as +34 600 000 000.'),
+        emails: values('Email addresses to add.'),
       },
-      required: ['name'],
+      required: [],
       additionalProperties: false,
     },
     readOnly: false,
     destructive: true,
     run: async (args, ctx) => {
-      const fields = {
-        name: args.name as string,
-        phones: (args.phones as string[] | undefined) ?? [],
-        emails: (args.emails as string[] | undefined) ?? [],
+      const { contact_id: contactId, first_name: firstName, last_name: lastName, company, phones, emails } = args as {
+        contact_id?: string; first_name?: string; last_name?: string; company?: string; phones?: NewValue[]; emails?: NewValue[];
       };
-      const contactId = args.contact_id as string | undefined;
+      const fields: ContactFields = {
+        ...(firstName === undefined ? {} : { firstName }),
+        ...(lastName === undefined ? {} : { lastName }),
+        ...(company === undefined ? {} : { company }),
+        ...(phones?.length ? { phones } : {}),
+        ...(emails?.length ? { emails } : {}),
+      };
+      if (contactId === undefined && (firstName ?? lastName ?? company) === undefined) return failure('Give the new contact a first_name, a last_name or a company.');
+      if (Object.keys(fields).length === 0) return failure('Give what to add to the contact or to set.');
       if (contactId !== undefined && (await ctx.core.contact(contactId)) === undefined) {
         return failure('There is no contact with this id. Use list_contacts to find it.');
       }
@@ -160,14 +189,14 @@ export const TOOLS: readonly Tool[] = [
     name: 'share_document',
     title: 'Share a document',
     description:
-      'Shares one document, by its id from list_documents, with someone on Unidy or by email, with the person\'s usual choices for sharing.' +
+      'Shares one document, by its id from list_documents, with someone by email, with the person\'s usual choices for sharing.' +
       CHANGE_NOTE,
     inputSchema: {
       type: 'object',
       properties: {
         document_id: id('The id of the document, from list_documents.'),
-        recipient: { type: 'string', description: "The recipient's email address or Unidy ID.", minLength: 3, maxLength: 254 },
-        message: { type: 'string', description: 'A short message for the recipient.', maxLength: 500 },
+        recipient: { type: 'string', description: "The recipient's email address.", minLength: 3, maxLength: 254 },
+        message: { type: 'string', description: 'A short message for the recipient.', maxLength: 120 },
       },
       required: ['document_id', 'recipient'],
       additionalProperties: false,
@@ -182,7 +211,7 @@ export const TOOLS: readonly Tool[] = [
       const change: Change = { action: 'share', documentId: document.id, recipient: to.address, ...(message === undefined ? {} : { message }) };
       const done = await apply(ctx, change);
       if (done === undefined) return declined();
-      return done.action === 'share' ? data({ share: { id: done.shareId, document: document.name, recipient: to.name } }) : unexpected();
+      return done.action === 'share' ? data({ share: { id: done.shareId, document: document.name, recipient: to.name || to.address } }) : unexpected();
     },
   },
   {

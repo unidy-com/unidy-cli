@@ -1,4 +1,4 @@
-import { Declined, Refused, type Approval, type Card, type Change, type Committed, type Contact, type Core, type Details, type DocumentCopy, type DocumentSummary, type Labelled, type Limits, type Prepared, type Recipient, type Share } from './core.ts';
+import { Declined, Refused, type Approval, type Card, type Change, type Committed, type Contact, type ContactFields, type Core, type Details, type DocumentCopy, type DocumentSummary, type Labelled, type Limits, type Prepared, type Recipient, type Share } from './core.ts';
 
 // The sign-in that carries each request: its token, and a proof by the computer's key.
 export interface Requester {
@@ -43,9 +43,16 @@ export class HttpCore implements Core {
     return a === undefined ? undefined : documentSummary(a);
   }
 
-  // A copy made now, as the person's settings say; it shows in their shared copies.
-  async documentCopy(documentId: string): Promise<DocumentCopy> {
-    const response = await this.session.request('POST', `${API}/documents/${id(documentId)}/copies`);
+  async documentFiles(documentId: string): Promise<{ id: string; name: string }[]> {
+    return list((await this.get(`/documents/${id(documentId)}`)).files).map((f) => ({ id: string(f.id), name: string(f.name) }));
+  }
+
+  async documentFile(documentId: string, fileId: string): Promise<DocumentCopy> {
+    return this.download(`/documents/${id(documentId)}/files/${id(fileId)}`);
+  }
+
+  private async download(path: string): Promise<DocumentCopy> {
+    const response = await this.session.request('GET', `${API}${path}`);
     if (!response.ok) throw await refusal(response);
     return {
       name: fileName(response.headers.get('content-disposition')) ?? 'document',
@@ -111,7 +118,10 @@ export class HttpCore implements Core {
       throw new Refused('failed');
     }
     if (a.status !== 'done') throw new Declined();
-    return committed(object(a.result));
+    const result = object(a.result);
+    // A copy's file waits for one download.
+    if (result.action === 'copy') return { action: 'copy', shareId: string(result.share_id), copy: await this.download(`${change}/file`) };
+    return committed(result);
   }
 
   private async get(path: string): Promise<Record<string, unknown>> {
@@ -150,12 +160,14 @@ function wire(change: Change): Record<string, unknown> {
   switch (change.action) {
     case 'share':
       return { action: 'share', document_id: change.documentId, recipient: change.recipient, ...(change.message === undefined ? {} : { message: change.message }) };
+    case 'copy':
+      return { action: 'copy', document_id: change.documentId };
     case 'share.end':
       return { action: 'share.end', share_id: change.shareId };
     case 'contact.add':
-      return { action: 'contact.add', name: change.name, phones: change.phones, emails: change.emails };
+      return { action: 'contact.add', ...contactFields(change) };
     case 'contact.update':
-      return { action: 'contact.update', contact_id: change.contactId, name: change.name, phones: change.phones, emails: change.emails };
+      return { action: 'contact.update', contact_id: change.contactId, ...contactFields(change) };
     case 'document.add':
       return {
         action: 'document.add',
@@ -171,10 +183,15 @@ function wire(change: Change): Record<string, unknown> {
         action: 'details.update',
         ...(change.name === undefined ? {} : { name: change.name }),
         ...(change.birthDate === undefined ? {} : { birth_date: change.birthDate }),
-        add: change.add,
+        add: { ...change.add, addresses: change.add.addresses.map(({ postalCode, ...a }) => ({ ...a, ...(postalCode === undefined ? {} : { postal_code: postalCode }) })) },
         remove: change.remove,
       };
   }
+}
+
+// Only what was given: a field left out is not in the JSON sent.
+function contactFields(c: ContactFields): Record<string, unknown> {
+  return { first_name: c.firstName, last_name: c.lastName, company: c.company, phones: c.phones, emails: c.emails };
 }
 
 function committed(a: Record<string, unknown>): Committed {
@@ -201,7 +218,7 @@ function details(a: Record<string, unknown>): Details {
     name: string(a.name),
     emails: labelled(a.emails),
     phones: labelled(a.phones),
-    addresses: labelled(a.addresses),
+    addresses: labelled(a.addresses).map((l, i) => ({ id: string(list(a.addresses)[i]?.id), ...l })),
     ...(typeof a.birth_date === 'string' ? { birthDate: a.birth_date } : {}),
   };
 }

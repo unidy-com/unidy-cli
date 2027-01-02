@@ -48,7 +48,7 @@ describe('usage', () => {
     [['nothing'], '`unidy nothing` is not a command of unidy. Run `unidy help` to see every command.'],
     [['documents', 'lost'], '`unidy documents lost` is not a command of unidy. Run `unidy help` to see every command.'],
     [['documents', 'list', '--all'], '`unidy documents list` has no option --all. Run `unidy documents list --help` to see its options.'],
-    [['share', 'document', 'lease', '--with'], '--with needs a value: Who receives it: their Unidy ID or email address.'],
+    [['share', 'document', 'lease', '--with'], '--with needs a value: Who receives it: their email address.'],
     [['documents', 'list', '--json=yes'], '--json takes no value.'],
     [['documents', 'get'], '`unidy documents get` needs <document>. Run `unidy documents get --help` to see how to use it.'],
     [['code', 'github', 'gitlab'], '`unidy code` takes only <site>. Run `unidy code --help` to see how to use it.'],

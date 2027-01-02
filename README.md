@@ -56,9 +56,19 @@ shell changes anything without you. A file you add is sent to Unidy only once yo
 the words you approve name the file itself, as it is on your disk, even when you give its path
 through a link.
 
-`unidy documents get` saves the copy in the folder you run it in, readable only by you, never
-over a file that is already there, under a name every system takes and with the extension of
-its type.
+`unidy documents get` saves the document's files in the folder you run it in, readable only by
+you, never over a file that is already there, under a name every system takes and with the
+extension of its type.
+
+A contact has a first name, a last name or a company, and any phone numbers and emails, each with
+a label before it if you like (`mobile`, `home`, `work` or `other`). An update adds the numbers and
+emails you give and sets the names you give; everything else in the contact stays.
+
+```
+unidy contacts add --first-name Eva --company "Hotel Sol" --phone "work:+34 600 000 000"
+unidy contacts update Eva --email eva@example.com
+unidy details update --add-address "Calle Mayor 1" --postal-code 28013 --city Madrid --country ES
+```
 
 `unidy` speaks English, Spanish or Catalan, following your system's language.
 
@@ -131,10 +141,10 @@ Its tools, and nothing else:
 |---|---|
 | `read_details` | your name, emails, phone numbers, addresses and birth date |
 | `list_documents` | your documents' names, kinds and expiry dates, never their content |
-| `read_document` | a copy of one document, made now and shown in your shared copies |
+| `read_document` | a marked copy of one document, once you approve, shown in your shared copies |
 | `list_contacts` | your contacts, with their phone numbers and emails; `as_written` marks one kept exactly as you wrote it, which Unidy sends nothing to |
 | `list_cards` | your digital cards, with the phone numbers and emails each shares |
-| `save_contact` | adds or updates a contact, once you approve |
+| `save_contact` | adds a contact, or adds phone numbers and emails to one and sets its name or company, once you approve; it removes nothing |
 | `share_document` | shares a document with someone, once you approve |
 | `add_document` | adds a file from this computer to your documents, once you approve |
 
@@ -186,11 +196,14 @@ once, in `src/session/profile.ts`.
 The commands and `unidy mcp` are tested the same way against a stand-in for Unidy's API
 (`test/fake-api.ts`). Every route `unidy` uses is in one file, `src/core/http.ts`, all under
 `/cli/api` on id.unidy.com: `GET /details`, `/documents`, `/documents/{id}`, `/contacts`,
-`/contacts/{id}`, `/cards`, `/shares`, `/recipients`, `/limits`; `POST /documents/{id}/copies`;
+`/contacts/{id}`, `/cards`, `/shares`, `/recipients`, `/limits`; `GET /documents/{id}/files/{file}` for a document's own file, never for an
+assistant;
 and a change in steps: `POST /changes` (Unidy answers its statement, a nonce and its
 signature); `POST /changes/{id}/commit` with the approval key's signature, or `in_unidy` and then
 `GET /changes/{id}` until you answered in the app; and, for a document, `PUT /changes/{id}/file`
-only once Unidy answers that the change is approved and wants its file. An id is put in an
+only once Unidy answers that the change is approved and wants its file, or `GET /changes/{id}/file` for the copy an assistant asked for. The
+stand-in refuses a change with an unknown, missing or mistyped field, as Unidy does
+(`test/contract.ts`). An id is put in an
 address only when it has core's shape.
 
 Rules the tests hold:

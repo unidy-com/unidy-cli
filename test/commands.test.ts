@@ -32,12 +32,14 @@ describe('reading (FUNCTIONAL §104.3)', () => {
   it('shows details, contacts, cards and shares', async () => {
     const w = await signedIn();
     expect((await w.unidy(['details', 'show'])).out).toEqual([
-      'Name               Ana Pérez',
-      'Birth date         1990-05-04',
+      'Name                               Ana Pérez',
+      'Birth date                         1990-05-04',
       'Emails',
-      '  ana@example.com  home',
+      '  ana@example.com                  home',
       'Phone numbers',
       '  +34 600 000 000',
+      'Addresses',
+      '  Calle Mayor 1, 28013 Madrid, ES  home',
     ]);
     expect((await w.unidy(['contacts', 'list'])).out).toEqual([
       'Name           Phone numbers             Emails              Id',
@@ -60,7 +62,7 @@ describe('reading (FUNCTIONAL §104.3)', () => {
     await w.signIn(['mcp', 'login']);
     const a = agent(w);
     const dots = await a.call('read_document', { document_id: '..' });
-    const slash = await a.call('save_contact', { contact_id: '../x', name: 'Eva' });
+    const slash = await a.call('save_contact', { contact_id: '../x', first_name: 'Eva' });
     const done = await a.end();
     expect(done.text(dots)).toBe('There is no document with this id. Use list_documents to find it.');
     expect(done.text(slash)).toBe('There is no contact with this id. Use list_contacts to find it.');
@@ -94,23 +96,36 @@ describe('reading (FUNCTIONAL §104.3)', () => {
     expect((await w.unidy(['documents', 'get'])).exit).toBe(EXIT_USAGE);
   });
 
-  it('saves a copy in this folder, for this user only, never over another file nor outside it', async () => {
+  it('saves a document in this folder, for this user only, never over another file nor outside it', async () => {
     const w = await signedIn();
     const first = await w.unidy(['documents', 'get', 'd1']);
-    expect(first.out).toEqual(['Saved a copy of Lease 2026 as Lease 2026.pdf, in this folder.']);
-    expect(readFileSync(join(w.cwd, 'Lease 2026.pdf'), 'utf8')).toBe('%PDF-1.7 copy');
+    expect(first.out).toEqual(['Saved Lease 2026 as Lease 2026.pdf, in this folder.']);
+    expect(readFileSync(join(w.cwd, 'Lease 2026.pdf'), 'utf8')).toBe('%PDF-1.7 file');
     expect(statSync(join(w.cwd, 'Lease 2026.pdf')).mode & 0o777).toBe(0o600);
     writeFileSync(join(w.cwd, 'Lease 2026.pdf'), 'mine');
-    expect((await w.unidy(['documents', 'get', 'd1'])).out).toEqual(['Saved a copy of Lease 2026 as Lease 2026 (2).pdf, in this folder.']);
+    expect((await w.unidy(['documents', 'get', 'd1'])).out).toEqual(['Saved Lease 2026 as Lease 2026 (2).pdf, in this folder.']);
     expect(readFileSync(join(w.cwd, 'Lease 2026.pdf'), 'utf8')).toBe('mine');
 
     w.core.more = [{ id: 'evil', name: 'Evil', kind: 'other' }];
-    const json = JSON.parse((await w.unidy(['documents', 'get', 'evil', '--json'])).out.join('')) as { file: string };
-    expect(json.file).toBe(join(w.cwd, 'ssh authorized_keys.pdf'));
+    const json = JSON.parse((await w.unidy(['documents', 'get', 'evil', '--json'])).out.join('')) as { files: string[] };
+    expect(json.files).toEqual([join(w.cwd, 'ssh authorized_keys.pdf')]);
     expect(readdirSync(w.cwd).sort()).toEqual(['Lease 2026 (2).pdf', 'Lease 2026.pdf', 'ssh authorized_keys.pdf']);
   });
 
-  it('names a copy as a file can be named on every system, with the extension of its type (H6-3)', () => {
+  it('saves every file of a document, and says when it has none', async () => {
+    const w = await signedIn();
+    w.core.more = [{ id: 'two', name: 'Identity card', kind: 'id_card' }];
+    expect((await w.unidy(['documents', 'get', 'two'])).out).toEqual([
+      'Saved Identity card as Front.pdf, in this folder.',
+      'Saved Identity card as Back.pdf, in this folder.',
+    ]);
+    w.core.documentFiles = async () => [];
+    const none = await w.unidy(['documents', 'get', 'two']);
+    expect(none.exit).toBe(EXIT_FAILED);
+    expect(none.err).toEqual(['Identity card has no file to save.']);
+  });
+
+  it('names a file as it can be named on every system, with the extension of its type (H6-3)', () => {
     for (const [given, type, saved] of [
       ['Lease 2026.pdf', 'application/pdf', 'Lease 2026.pdf'],
       ['CON.pdf', 'application/pdf', 'document CON.pdf'],
@@ -240,10 +255,10 @@ describe('a change: asked in the terminal, then approved in Unidy\'s words (A3a,
     await w.unidy(['share', 'document', 'd1', '--with', 'eva@example.com', '--yes']);
     expect(w.mac.shown).toEqual(['Share “Lease 2026” with eva@example.com, someone you have not shared with before?']);
     const odd = await w.unidy(['share', 'document', 'd1', '--with', 'Not An Address', '--yes']);
-    expect(odd.err).toEqual(['Unidy knows no one at “Not An Address”. Give an email address or a Unidy ID.']);
+    expect(odd.err).toEqual(['“Not An Address” is not an email address.']);
     const missing = await w.unidy(['share', 'document', 'd1']);
     expect(missing.exit).toBe(EXIT_USAGE);
-    expect(missing.err).toEqual(['`unidy share document` needs --with: Who receives it: their Unidy ID or email address.']);
+    expect(missing.err).toEqual(['`unidy share document` needs --with: Who receives it: their email address.']);
   });
 
   it('is approved in the Unidy app where the computer cannot show Unidy\'s words', async () => {
@@ -296,35 +311,70 @@ describe('the changes', () => {
     ]);
   });
 
-  it('adds a contact, and updates one keeping what is not given', async () => {
+  it('adds a contact, and updates one sending only what is given', async () => {
     const w = await signedIn();
-    const added = await w.unidy(['contacts', 'add', '--name', 'Eva', '--phone', '+34 633 333 333', '--phone', '+34 644 444 444', '--email', 'eva@example.com', '--yes']);
-    expect(added.out).toEqual(['Eva is in your contacts.']);
-    const updated = await w.unidy(['contacts', 'update', 'joseph', '--name', 'Joseph García Ruiz', '--yes']);
-    expect(updated.out).toEqual(['Joseph García Ruiz is up to date.']);
+    const added = await w.unidy(['contacts', 'add', '--first-name', 'Eva', '--last-name', 'Mas', '--company', 'Mas & Co', '--phone', 'work:+34 633 333 333', '--phone', '+34 644 444 444', '--email', 'home:eva@example.com', '--yes']);
+    expect(added.out).toEqual(['Eva Mas is in your contacts.']);
+    expect(w.mac.shown).toEqual(['Add Eva Mas to your contacts with +34 633 333 333, +34 644 444 444, eva@example.com?']);
+    await w.unidy(['contacts', 'add', '--company', 'Hotel Sol', '--yes']);
+    const updated = await w.unidy(['contacts', 'update', 'joseph', '--last-name', 'García Ruiz', '--yes']);
+    expect(updated.out).toEqual(['García Ruiz is up to date.']);
+    await w.unidy(['contacts', 'update', 'joseph', '--phone', '+34 655 555 555', '--yes']);
     expect(w.core.committed.map((c) => c.change)).toEqual([
-      { action: 'contact.add', name: 'Eva', phones: ['+34 633 333 333', '+34 644 444 444'], emails: ['eva@example.com'] },
-      { action: 'contact.update', contactId: 'c1', name: 'Joseph García Ruiz', phones: ['+34 611 111 111'], emails: ['joseph@example.com'] },
+      {
+        action: 'contact.add',
+        firstName: 'Eva',
+        lastName: 'Mas',
+        company: 'Mas & Co',
+        phones: [{ value: '+34 633 333 333', label: 'work' }, { value: '+34 644 444 444' }],
+        emails: [{ value: 'eva@example.com', label: 'home' }],
+      },
+      { action: 'contact.add', company: 'Hotel Sol' },
+      { action: 'contact.update', contactId: 'c1', lastName: 'García Ruiz' },
+      { action: 'contact.update', contactId: 'c1', phones: [{ value: '+34 655 555 555' }] },
     ]);
-    expect((await w.unidy(['contacts', 'add', '--yes'])).exit).toBe(EXIT_USAGE);
+    const nameless = await w.unidy(['contacts', 'add', '--phone', '+34 633 333 333', '--yes']);
+    expect(nameless.exit).toBe(EXIT_USAGE);
+    expect(nameless.err).toEqual(['Give the contact a name with --first-name, --last-name or --company.']);
     const nothing = await w.unidy(['contacts', 'update', 'joseph', '--yes']);
     expect(nothing.exit).toBe(EXIT_USAGE);
-    expect(nothing.err).toEqual(['Say what to change with --name, --phone or --email.']);
+    expect(nothing.err).toEqual(['Say what to change with --first-name, --last-name, --company, --phone or --email.']);
+    const label = await w.unidy(['contacts', 'update', 'joseph', '--phone', 'boat:+34 655 555 555', '--yes']);
+    expect(label.exit).toBe(EXIT_FAILED);
+    expect(label.err).toEqual(['Unidy does not take “phones.label” as it is.']);
   });
 
   it('updates the details', async () => {
     const w = await signedIn();
-    const { out, exit } = await w.unidy(['details', 'update', '--name', 'Ana Pérez Soler', '--add-phone', '+34 655 555 555', '--yes']);
+    const { out, exit } = await w.unidy(['details', 'update', '--last-name', 'Pérez Soler', '--add-phone', 'work:+34 655 555 555', '--add-email', 'personal:ana@home.example', '--yes']);
     expect(exit).toBe(EXIT_OK);
-    expect(out.slice(0, 2)).toEqual(['Your details are up to date.', 'Name               Ana Pérez Soler']);
-    expect(w.mac.shown).toEqual(['Change your details: name Ana Pérez Soler, add +34 655 555 555?']);
+    expect(out[0]).toBe('Your details are up to date.');
+    expect(w.mac.shown).toEqual(['Change your details: name Pérez Soler, add +34 655 555 555?']);
     expect(w.core.committed[0]?.change).toEqual({
       action: 'details.update',
-      name: 'Ana Pérez Soler',
-      add: { phones: ['+34 655 555 555'], emails: [], addresses: [] },
+      name: { last: 'Pérez Soler' },
+      add: { phones: [{ value: '+34 655 555 555', label: 'work' }], emails: [{ value: 'ana@home.example', label: 'personal' }], addresses: [] },
       remove: { phones: [], emails: [], addresses: [] },
     });
     expect((await w.unidy(['details', 'update', '--yes'])).exit).toBe(EXIT_USAGE);
+  });
+
+  it('adds an address in its parts, and removes one by its text or its id', async () => {
+    const w = await signedIn();
+    const argv = ['details', 'update', '--add-address', 'Calle Sol 3', '--add-address', '2º B', '--city', 'Madrid', '--postal-code', '28001', '--country', 'es', '--remove-address', 'mayor', '--yes'];
+    expect((await w.unidy(argv)).exit).toBe(EXIT_OK);
+    expect(w.core.committed[0]?.change).toMatchObject({
+      add: { addresses: [{ lines: ['Calle Sol 3', '2º B'], city: 'Madrid', postalCode: '28001', country: 'ES' }] },
+      remove: { addresses: ['a1'] },
+    });
+    expect((await w.unidy(['details', 'update', '--remove-address', 'a1', '--yes'])).exit).toBe(EXIT_OK);
+    const unknown = await w.unidy(['details', 'update', '--remove-address', 'Gran Vía', '--yes']);
+    expect(unknown.err).toEqual(['None of your addresses is Gran Vía. See them with `unidy details show`.']);
+    for (const half of [['--add-address', 'Calle Sol 3', '--city', 'Madrid'], ['--city', 'Madrid']]) {
+      const { exit, err } = await w.unidy(['details', 'update', ...half, '--yes']);
+      expect(exit).toBe(EXIT_USAGE);
+      expect(err).toEqual(['An address needs --add-address, --city and --country.']);
+    }
   });
 
   it('adds a file, sent only once approved and only as approved', async () => {
@@ -474,9 +524,9 @@ describe('unidy mcp, on the agents\' own sign-in (A1, A3)', () => {
     const w = world(LINUX);
     await w.signIn(['mcp', 'login'], { answers: ['yes'] });
     const a = agent(w);
-    const saved = await a.call('save_contact', { name: 'Eva' });
+    const saved = await a.call('save_contact', { first_name: 'Eva' });
     const done = await a.end();
     expect(done.failed(saved)).toBe(false);
-    expect(w.core.committed.map((c) => c.change)).toEqual([{ action: 'contact.add', name: 'Eva', phones: [], emails: [] }]);
+    expect(w.core.committed.map((c) => c.change)).toEqual([{ action: 'contact.add', firstName: 'Eva' }]);
   });
 });

@@ -45,20 +45,22 @@ export class FakeCore implements Core {
           ? 'Share “Lease 2026” with Joseph García (joseph@example.com)?'
           : `Share “Lease 2026” with ${change.recipient}, someone you have not shared with before?`;
       case 'contact.add':
-        return `Add ${change.name} to your contacts?`;
+        return `Add ${fullName(change)} to your contacts${spoken(change)}?`;
       case 'contact.update':
-        return `Change your contact ${change.contactId} to ${change.name}?`;
+        return `Change your contact ${change.contactId}${fullName(change) === '' ? '' : ` to ${fullName(change)}`}${spoken(change)}?`;
+      case 'copy':
+        return `Give the AI agent on this computer a copy of ${change.documentId === 'd1' ? '“Lease 2026”' : change.documentId}?`;
       case 'document.add':
         return `Add the file “${change.fileName}” to your documents as “${change.name}” (${change.size} bytes)?`;
       case 'share.end':
         return `Stop sharing with ${change.shareId === 's7' ? 'Joseph García (joseph@example.com) your “Lease 2026”' : change.shareId}?`;
       case 'details.update':
-        return `Change your details${change.name === undefined ? '' : `: name ${change.name}`}${change.add.phones.length > 0 ? `, add ${change.add.phones.join(', ')}` : ''}?`;
+        return `Change your details${change.name === undefined ? '' : `: name ${Object.values(change.name).join(' ')}`}${change.add.phones.length > 0 ? `, add ${change.add.phones.map((p) => p.value).join(', ')}` : ''}?`;
     }
   }
 
   async details() {
-    return { name: 'Ana Pérez', emails: [{ value: 'ana@example.com', label: 'home', ...SECRETS }], phones: [{ value: '+34 600 000 000' }], addresses: [], birthDate: '1990-05-04', ...SECRETS };
+    return { name: 'Ana Pérez', emails: [{ value: 'ana@example.com', label: 'home', ...SECRETS }], phones: [{ value: '+34 600 000 000' }], addresses: [{ id: 'a1', value: 'Calle Mayor 1, 28013 Madrid, ES', label: 'home' }], birthDate: '1990-05-04', ...SECRETS };
   }
   async documents() {
     return [
@@ -70,7 +72,14 @@ export class FakeCore implements Core {
   async document(id: string) {
     return (await this.documents()).find((d) => d.id === id);
   }
-  async documentCopy() {
+  async documentFiles(id: string) {
+    return id === 'two' ? [{ id: 'f1', name: 'Front.pdf' }, { id: 'f2', name: 'Back.pdf' }] : [{ id: 'f1', name: 'Lease 2026.pdf' }];
+  }
+  async documentFile(documentId: string, fileId: string) {
+    const name = (await this.documentFiles(documentId)).find((f) => f.id === fileId)?.name ?? '';
+    return { name: documentId === 'evil' ? '../../.ssh/authorized_keys' : name, mimeType: 'application/pdf', bytes: Buffer.from('%PDF-1.7 file') };
+  }
+  private copy() {
     return { name: 'Lease 2026.pdf', mimeType: 'application/pdf', bytes: Buffer.from('%PDF-1.7 copy') };
   }
   async contacts(query: string | undefined) {
@@ -99,7 +108,7 @@ export class FakeCore implements Core {
   async recipient(address: string) {
     return address === 'joseph@example.com'
       ? { name: 'Joseph García', address, isNew: false }
-      : { name: address, address, isNew: true };
+      : { name: '', address, isNew: true };
   }
   async prepare(change: Change): Promise<Prepared> {
     const id = `p${this.prepared.size + 1}`;
@@ -123,17 +132,31 @@ export class FakeCore implements Core {
     switch (c.action) {
       case 'share':
         return { action: 'share', shareId: 's1' };
+      case 'copy':
+        return { action: 'copy', shareId: 's2', copy: this.copy() };
       case 'contact.add':
       case 'contact.update':
-        return { action: c.action, contact: { id: c.action === 'contact.update' ? c.contactId : 'c9', name: c.name, phones: c.phones.map((value) => ({ value, ...SECRETS })), emails: [] } };
+        return { action: c.action, contact: { id: c.action === 'contact.update' ? c.contactId : 'c9', name: fullName(c) || 'Joseph García', phones: (c.phones ?? []).map((p) => ({ ...p, ...SECRETS })), emails: c.emails ?? [] } };
       case 'document.add':
         return { action: 'document.add', document: { id: 'd9', name: c.name, kind: c.kind ?? 'other', ...SECRETS } };
       case 'share.end':
         return { action: 'share.end' };
       case 'details.update':
-        return { action: 'details.update', details: { ...(await this.details()), ...(c.name === undefined ? {} : { name: c.name }), phones: [{ value: '+34 600 000 000' }, ...c.add.phones.map((value) => ({ value }))] } };
+        return { action: 'details.update', details: { ...(await this.details()), ...(c.name === undefined ? {} : { name: Object.values(c.name).join(' ') }), phones: [{ value: '+34 600 000 000' }, ...c.add.phones] } };
     }
   }
+}
+
+type ContactChange = Extract<Change, { action: 'contact.add' | 'contact.update' }>;
+
+function fullName(c: ContactChange): string {
+  return [c.firstName, c.lastName].filter(Boolean).join(' ') || (c.company ?? '');
+}
+
+// The phones and emails a contact's statement names.
+function spoken(c: ContactChange): string {
+  const values = [...(c.phones ?? []), ...(c.emails ?? [])].map((v) => v.value);
+  return values.length === 0 ? '' : ` with ${values.join(', ')}`;
 }
 
 // The helper's approve op, as the Swift tests hold it: refuses a statement core's pinned key did not
