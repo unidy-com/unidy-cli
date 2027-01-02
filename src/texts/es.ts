@@ -138,6 +138,7 @@ export const es: Catalog = {
   'label.phones': 'Teléfonos',
   'label.addresses': 'Direcciones',
   'label.links': 'Enlaces',
+  'label.asWritten': 'tal cual',
   'documents.none': 'Aquí verás tus documentos. Añade el primero con `unidy documents add`.',
   'documents.saved': 'Se ha guardado una copia de {name} como {file}, en esta carpeta.',
   'documents.notSaved': 'La copia no se ha podido guardar en {folder}. Ejecuta el comando en una carpeta donde puedas escribir.',

@@ -284,6 +284,18 @@ describe('the changes', () => {
     expect(w.core.committed.map((c) => c.change)).toEqual([{ action: 'share.end', shareId: 's7' }]);
   });
 
+  it('says which of a contact\'s values are kept as written', async () => {
+    const w = await signedIn();
+    w.core.moreContacts = [
+      { id: 'c3', name: 'Voicemail', phones: [{ value: '*123#', label: 'mobile', asWritten: true }, { value: '+34 655 555 555' }], emails: [{ value: 'front desk', asWritten: true }] },
+    ];
+    expect((await w.unidy(['contacts', 'list', 'voicemail'])).out[1]).toBe('Voicemail  *123# (mobile, as written), +34 655 555 555  front desk (as written)  c3');
+    const json = JSON.parse((await w.unidy(['contacts', 'list', 'voicemail', '--json'])).out.join('\n'));
+    expect(json.contacts).toEqual([
+      { id: 'c3', name: 'Voicemail', phones: [{ value: '*123#', label: 'mobile', as_written: true }, { value: '+34 655 555 555' }], emails: [{ value: 'front desk', as_written: true }] },
+    ]);
+  });
+
   it('adds a contact, and updates one keeping what is not given', async () => {
     const w = await signedIn();
     const added = await w.unidy(['contacts', 'add', '--name', 'Eva', '--phone', '+34 633 333 333', '--phone', '+34 644 444 444', '--email', 'eva@example.com', '--yes']);

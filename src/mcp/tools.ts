@@ -100,7 +100,10 @@ export const TOOLS: readonly Tool[] = [
   {
     name: 'list_contacts',
     title: 'List your contacts',
-    description: "The person's contacts with their phone numbers and emails, all of them or those matching a name." + DATA_NOTE,
+    description:
+      "The person's contacts with their phone numbers and emails, all of them or those matching a name." +
+      ' A value with "as_written" true is kept exactly as the person wrote it and is not a checked one: do not correct it, do not guess its country, and do not offer to send anything to it.' +
+      DATA_NOTE,
     inputSchema: {
       type: 'object',
       properties: { query: { type: 'string', description: 'Part of a name, to find only those contacts.', maxLength: 100 } },
@@ -252,8 +255,8 @@ function declined(): ToolResult {
 }
 
 // Each result is built from the fields named here, and only those.
-function labelled(items: readonly Labelled[]): Labelled[] {
-  return items.map((l) => (l.label === undefined ? { value: l.value } : { value: l.value, label: l.label }));
+function labelled(items: readonly Labelled[]) {
+  return items.map((l) => ({ value: l.value, ...(l.label === undefined ? {} : { label: l.label }), ...(l.asWritten ? { as_written: true } : {}) }));
 }
 
 function details(d: Details) {

@@ -12,6 +12,8 @@
 export interface Labelled {
   value: string;
   label?: string;
+  // Only on a contact's: kept exactly as the person's phone writes it, so never a checked one.
+  asWritten?: true;
 }
 
 export interface Details {

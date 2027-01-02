@@ -138,6 +138,7 @@ export const en = {
   'label.phones': 'Phone numbers',
   'label.addresses': 'Addresses',
   'label.links': 'Links',
+  'label.asWritten': 'as written',
   'documents.none': 'Your documents will show here. Add the first with `unidy documents add`.',
   'documents.saved': 'Saved a copy of {name} as {file}, in this folder.',
   'documents.notSaved': 'The copy could not be saved in {folder}. Run the command in a folder you can write to.',

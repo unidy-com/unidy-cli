@@ -229,7 +229,7 @@ function share(a: Record<string, unknown>): Share {
 }
 
 function labelled(value: unknown): Labelled[] {
-  return list(value).map((a) => ({ value: string(a.value), ...(typeof a.label === 'string' ? { label: a.label } : {}) }));
+  return list(value).map((a) => ({ value: string(a.value), ...(typeof a.label === 'string' ? { label: a.label } : {}), ...(a.as_written === true ? { asWritten: true } : {}) }));
 }
 
 function list(value: unknown): Record<string, unknown>[] {

@@ -1,5 +1,5 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { Declined, type Change, type Committed, type Labelled } from '../src/core/core.ts';
+import { Declined, type Change, type Committed, type Contact, type Labelled } from '../src/core/core.ts';
 import type { FakeCore } from './fake-core.ts';
 import type { ApiRequest } from './fake-identity.ts';
 
@@ -190,8 +190,9 @@ function document(d: object): Record<string, unknown> {
   return { ...d, expires_on: (d as { expiresOn?: string }).expiresOn };
 }
 
-function contact(c: object): Record<string, unknown> {
-  return { ...c };
+function contact(c: Contact): Record<string, unknown> {
+  const wire = (items: Labelled[]) => items.map(({ asWritten, ...rest }) => ({ ...rest, as_written: asWritten }));
+  return { ...c, phones: wire(c.phones), emails: wire(c.emails) };
 }
 
 function json(status: number, body: unknown): Response {

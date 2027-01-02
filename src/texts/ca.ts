@@ -138,6 +138,7 @@ export const ca: Catalog = {
   'label.phones': 'Telèfons',
   'label.addresses': 'Adreces',
   'label.links': 'Enllaços',
+  'label.asWritten': 'tal qual',
   'documents.none': 'Aquí veuràs els teus documents. Afegeix el primer amb `unidy documents add`.',
   'documents.saved': 'S’ha desat una còpia de {name} com a {file}, en aquesta carpeta.',
   'documents.notSaved': 'La còpia no s’ha pogut desar a {folder}. Executa l’ordre en una carpeta on puguis escriure.',

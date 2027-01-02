@@ -165,6 +165,19 @@ describe('what the tools return: named fields only (A1)', () => {
     await s.close();
   });
 
+  it('marks what a contact keeps as written, tells the agent what it means, and lets nobody set it', async () => {
+    const { s, core } = setup();
+    core.moreContacts = [{ id: 'c3', name: 'Voicemail', phones: [{ value: '*123#', asWritten: true }, { value: '+34 655 555 555' }], emails: [] }];
+    expect(dataOf(await s.call('list_contacts', { query: 'voice' }))).toEqual({
+      contacts: [{ id: 'c3', name: 'Voicemail', phones: [{ value: '*123#', as_written: true }, { value: '+34 655 555 555' }], emails: [] }],
+    });
+    expect(TOOLS.find((t) => t.name === 'list_contacts')?.description).toContain('as_written');
+    expect((await s.request('tools/call', { name: 'save_contact', arguments: { name: 'Eva', as_written: true } })).error).toBeDefined();
+    expect((await s.request('tools/call', { name: 'save_contact', arguments: { name: 'Eva', phones: [{ value: '*123#', as_written: true }] } })).error).toBeDefined();
+    expect(core.committed).toEqual([]);
+    await s.close();
+  });
+
   it('never passes on a value core should not have sent', async () => {
     const { s } = setup();
     const answers = await Promise.all(

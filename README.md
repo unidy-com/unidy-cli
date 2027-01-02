@@ -132,7 +132,7 @@ Its tools, and nothing else:
 | `read_details` | your name, emails, phone numbers, addresses and birth date |
 | `list_documents` | your documents' names, kinds and expiry dates, never their content |
 | `read_document` | a copy of one document, made now and shown in your shared copies |
-| `list_contacts` | your contacts, with their phone numbers and emails |
+| `list_contacts` | your contacts, with their phone numbers and emails; `as_written` marks one kept exactly as you wrote it, which Unidy sends nothing to |
 | `list_cards` | your digital cards, with the phone numbers and emails each shares |
 | `save_contact` | adds or updates a contact, once you approve |
 | `share_document` | shares a document with someone, once you approve |

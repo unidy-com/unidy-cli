@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from 'node:crypto';
 import { HelperError } from '../src/helper/client.ts';
 import type { Approver } from '../src/core/approve.ts';
-import { Declined, type Change, type Committed, type Core, type Prepared } from '../src/core/core.ts';
+import { Declined, type Change, type Committed, type Contact, type Core, type Prepared } from '../src/core/core.ts';
 
 // Every value a tool must never pass on, hidden in what the fake core answers as real core might
 // one day by mistake: the tools copy only the fields they name.
@@ -30,6 +30,8 @@ export class FakeCore implements Core {
   committed: { change: Change; file?: Buffer }[] = [];
   // Documents a test adds to the person's.
   more: { id: string; name: string; kind: string }[] = [];
+  // Contacts a test adds to the person's.
+  moreContacts: Contact[] = [];
   prepared = new Map<string, { change: Change; message: Buffer }>();
   phoneApproves = true;
   documentBytes = 1024 * 1024;
@@ -75,6 +77,7 @@ export class FakeCore implements Core {
     const all = [
       { id: 'c1', name: 'Joseph García', phones: [{ value: '+34 611 111 111', label: 'mobile' }], emails: [{ value: 'joseph@example.com' }], ...SECRETS },
       { id: 'c2', name: 'Marta Soler', phones: [], emails: [] },
+      ...this.moreContacts,
     ];
     return query === undefined ? all : all.filter((c) => c.name.toLowerCase().includes(query.toLowerCase()));
   }
