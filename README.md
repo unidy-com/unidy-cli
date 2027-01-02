@@ -79,7 +79,8 @@ and say so when run.
 
 - **Signing in** opens id.unidy.com in your browser, where you sign in with your second step and
   type the code your terminal shows. The link never fills in the code, so a code someone else sends
-  you is useless to them. Signing in again renews the session and ends the earlier one.
+  you is useless to them. Signing in again ends the earlier session; if Unidy does not
+  answer to end it, `unidy` says so and where to end it.
 - **Your session stays in your computer's keychain** (the Mac's Keychain, Windows' Credential
   Manager, Linux's Secret Service), never in a file, and is bound to a key that never leaves the
   computer: in the Secure Enclave on a Mac and in the TPM on Windows. Without a keychain, `unidy`
@@ -88,8 +89,8 @@ and say so when run.
   your yes, that sign-in lasts 30 days, and it opens no passwords or codes.
 - **Every request proves it comes from your computer**: it carries a short proof signed by that
   key for that one request (DPoP, RFC 9449), so a token copied from anywhere is useless alone.
-  `unidy` accepts only tokens bound to the key. `unidy logout` ends the session at Unidy, then
-  removes it and its key from the computer; if Unidy does not answer, it says that only this
+  `unidy` accepts only tokens bound to the key. `unidy logout` ends the session at Unidy, with every token it was
+  given, then removes it and its key from the computer; if Unidy does not answer, it says that only this
   computer forgot it. The one thing `unidy` writes outside the keychain is `~/.unidy`, an empty
   folder that lets one `unidy` at a time renew the session.
 - **Codes and passwords**, on a Mac and on Windows, open only after your computer's own check
@@ -142,7 +143,7 @@ Its tools, and nothing else:
 | `read_details` | your name, emails, phone numbers, addresses and birth date |
 | `list_documents` | your documents' names, kinds and expiry dates, never their content |
 | `read_document` | a marked copy of one document, once you approve, shown in your shared copies |
-| `list_contacts` | your contacts, with their phone numbers and emails; `as_written` marks one kept exactly as you wrote it, which Unidy sends nothing to |
+| `list_contacts` | your contacts, with their phone numbers and emails; `more` says there are others, which a name, a number or an email finds; `as_written` marks one kept exactly as you wrote it, which Unidy sends nothing to |
 | `list_cards` | your digital cards, with the phone numbers and emails each shares |
 | `save_contact` | adds a contact, or adds phone numbers and emails to one and sets its name or company, once you approve; it removes nothing |
 | `share_document` | shares a document with someone, once you approve |
@@ -186,12 +187,12 @@ Windows and Linux helper's tests, lints, dependency checks (`native/rust/audit.s
 and `cargo audit`) and builds, each built twice to the same file.
 
 The sign-in is tested against a stand-in for Unidy (`test/fake-identity.ts`) that checks every
-proof as Unidy does, and a computer in memory with real P-256 keys (`test/memory-helper.ts`).
-What `unidy` asks of id.unidy.com: `POST /oauth2/device/auth` (RFC 8628, as the public client
+proof and every field and refuses what Unidy refuses, and a computer in memory with real P-256 keys (`test/memory-helper.ts`).
+What `unidy` asks of id.unidy.com: `POST /cli/device` (RFC 8628, as the public client
 `unidy-cli`, or `unidy-cli-agent` for `unidy mcp`, with the computer's name, its platform, whether
-its key is in hardware and, on a Mac, the approval key's public half), `POST /oauth2/token`,
-`POST /cli/token` to renew, `POST /oauth2/revoke` (RFC 7009) and `GET /cli/session`; each is named
-once, in `src/session/profile.ts`.
+its key is in hardware, whether it can ask for you and, on a Mac, the approval key's public half),
+`POST /cli/token` for the first tokens and to renew them, `POST /cli/revoke` (RFC 7009) and
+`GET /cli/session`; each is named once, in `src/session/profile.ts`.
 
 The commands and `unidy mcp` are tested the same way against a stand-in for Unidy's API
 (`test/fake-api.ts`). Every route `unidy` uses is in one file, `src/core/http.ts`, all under

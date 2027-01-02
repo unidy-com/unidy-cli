@@ -36,8 +36,8 @@ describe('unidy login (L1, L2, L4)', () => {
     const w = world();
     await w.signIn();
     const start = w.id.seen[0];
-    expect(start?.path).toBe('/oauth2/device/auth');
-    expect(start?.form).toMatchObject({ client_id: 'unidy-cli', scope: CLI.scopes.join(' '), device_name: 'ana-laptop', device_platform: 'darwin', key_hardware: 'true' });
+    expect(start?.path).toBe('/cli/device');
+    expect(start?.form).toMatchObject({ client_id: 'unidy-cli', scope: CLI.scopes.join(' '), device_name: 'ana-laptop', device_platform: 'darwin', key_hardware: 'true', device_presence: 'true' });
     expect(Object.keys(start?.form ?? {})).not.toContain('client_secret');
     for (const never of ['passwords', 'codes', 'staff', 'account', 'kit', 'payments', 'pin']) expect(CLI.scopes.join(' ')).not.toContain(never);
   });
@@ -78,6 +78,46 @@ describe('unidy login (L1, L2, L4)', () => {
     await kept.unidy(['login']);
     expect([kept.mac.items.size, kept.mac.keys.size, kept.mac.approvalKeys.size]).toEqual([1, 1, 1]);
     expect((await kept.unidy(['whoami'])).exit).toBe(EXIT_OK);
+  });
+
+  it('says it when too many sign-ins were started, and when Unidy cannot start or finish one', async () => {
+    const many = world();
+    many.id.tooMany = true;
+    expect((await many.unidy(['login'])).err).toEqual(['Many sign-ins were started from your connection in a short time. Run the command again in an hour.']);
+
+    const busy = world();
+    busy.id.busy = true;
+    expect((await busy.unidy(['login'])).err).toEqual(['Unidy did not answer, so you are not signed in yet. Check your connection and run the command again.']);
+
+    // The code ended at Unidy: another key tried it, or its answer was lost on the way.
+    const used = world();
+    used.meanwhile.push(() => used.id.flows.pop());
+    expect((await used.unidy(['login'])).err).toEqual(['Unidy did not accept the sign-in (invalid_grant). Run the command again for a new code.']);
+
+    for (const w of [many, busy, used]) expect([w.mac.items.size, w.mac.keys.size, w.mac.approvalKeys.size]).toEqual([0, 0, 0]);
+  });
+
+  it('goes on waiting while Unidy cannot answer for a moment', async () => {
+    const w = world();
+    w.meanwhile.push(
+      () => (w.id.busy = true),
+      () => {
+        w.id.busy = false;
+        w.id.down = true;
+      },
+      () => {
+        w.id.down = false;
+        w.id.allow();
+      },
+    );
+    expect((await w.unidy(['login'])).exit).toBe(EXIT_OK);
+    expect(w.waits).toEqual([5000, 10000, 15000]);
+  });
+
+  it('names the platform when the computer has no name to give', async () => {
+    const w = world();
+    expect((await w.signIn(['login'], { computerName: ' ' })).exit).toBe(EXIT_OK);
+    expect(w.id.seen[0]?.form.device_name).toBe('darwin');
   });
 
   it('shows only a code and a link that are what they must be', async () => {
@@ -123,14 +163,14 @@ describe('where the sign-in is kept (T1, T2)', () => {
   it('proves every request with the key: the token alone gets nothing', async () => {
     const w = world();
     await w.signIn();
-    expect(w.id.seen.map((s) => s.path)).toEqual(['/oauth2/device/auth', '/oauth2/token', '/cli/session']);
+    expect(w.id.seen.map((s) => s.path)).toEqual(['/cli/device', '/cli/token', '/cli/session']);
     for (const s of w.id.seen) expect(s.headers.dpop).toBeDefined();
     const api = w.id.seen[2];
     expect(api?.headers.authorization).toMatch(/^DPoP /);
     expect(typeof api?.proof.ath).toBe('string');
     // The same token, sent from elsewhere without a proof by the key, is refused.
     const stolen = await w.id.fetch('https://id.unidy.com/cli/session', { headers: { authorization: api?.headers.authorization as string } });
-    expect(stolen.status).toBe(400);
+    expect(stolen.status).toBe(401);
   });
 
   it('takes only a token bound to the key, never a bearer token', async () => {
@@ -233,6 +273,16 @@ describe('where the sign-in is kept (T1, T2)', () => {
     expect([...w.mac.keys.keys()]).toEqual([second]);
     expect(w.id.grants.map((g) => g.ended)).toEqual([true, false]);
   });
+
+  it('says so when the earlier session could not be ended at Unidy', async () => {
+    const w = world();
+    await w.signIn();
+    w.id.busy = '/cli/revoke';
+    const { exit, out } = await w.signIn();
+    expect(exit).toBe(EXIT_OK);
+    expect(out.at(-1)).toBe('Unidy did not answer to end the earlier sign-in of this computer: to be sure, end it in Signed-in devices, in the Unidy app.');
+    expect(w.id.grants.map((g) => g.ended)).toEqual([false, false]);
+  });
 });
 
 describe('using the sign-in (T3, T4, T6)', () => {
@@ -318,7 +368,7 @@ describe('using the sign-in (T3, T4, T6)', () => {
     w.pass(11 * 60_000);
     const later = await w.unidy(['whoami', '--debug']);
     const shown = [...login.out, ...login.err, ...later.out, ...later.err].join('\n');
-    expect(shown).toContain('/oauth2/token');
+    expect(shown).toContain('/cli/token');
     const grant = w.id.grants[0];
     for (const secret of [...(grant?.refreshTokens ?? []), ...(grant?.accessTokens.keys() ?? []), w.id.flows[0]?.deviceCode as string]) expect(shown).not.toContain(secret);
   });
@@ -345,6 +395,21 @@ describe('unidy logout (T5)', () => {
     expect(w.id.grants[0]?.ended).toBe(true);
     expect([w.mac.items.size, w.mac.keys.size, w.mac.approvalKeys.size]).toEqual([0, 0, 0]);
     expect((await w.unidy(['logout'])).out).toEqual(['No sign-in is kept on this computer.']);
+  });
+
+  it('ends all of it: no token it was ever given opens anything again', async () => {
+    const w = world();
+    await w.signIn();
+    w.pass(11 * 60_000);
+    await w.unidy(['whoami']);
+    const mine = new Map(w.mac.keys);
+    const kept = new Map(w.mac.items);
+    await w.unidy(['logout']);
+    expect(w.id.seen.at(-1)).toMatchObject({ path: '/cli/revoke', form: { client_id: 'unidy-cli' } });
+    // Even a copy of the keychain from before, its key included.
+    for (const [name, key] of mine) w.mac.keys.set(name, key);
+    for (const [name, value] of kept) w.mac.items.set(name, value);
+    expect((await w.unidy(['whoami'])).err).toEqual(['Your sign-in on this computer ended. Sign in again with `unidy login`.']);
   });
 
   it('waits for a renewal under way, so nothing is saved back after it', async () => {
@@ -388,14 +453,16 @@ describe('unidy logout (T5)', () => {
   });
 
   it('says so when only this computer forgot it', async () => {
-    const w = world();
-    await w.signIn();
-    w.id.down = true;
-    const { exit, err } = await w.unidy(['logout']);
-    expect(exit).toBe(EXIT_FAILED);
-    expect(err[0]).toContain('Your sign-in is removed from this computer. Unidy did not answer to end it there too');
-    expect(w.id.grants[0]?.ended).toBe(false);
-    expect([w.mac.items.size, w.mac.keys.size, w.mac.approvalKeys.size]).toEqual([0, 0, 0]);
+    for (const fails of ['down', 'busy'] as const) {
+      const w = world();
+      await w.signIn();
+      w.id[fails] = true;
+      const { exit, err } = await w.unidy(['logout']);
+      expect(exit).toBe(EXIT_FAILED);
+      expect(err[0]).toContain('Your sign-in is removed from this computer. Unidy did not answer to end it there too');
+      expect(w.id.grants[0]?.ended).toBe(false);
+      expect([w.mac.items.size, w.mac.keys.size, w.mac.approvalKeys.size]).toEqual([0, 0, 0]);
+    }
   });
 });
 

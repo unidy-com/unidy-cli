@@ -169,6 +169,16 @@ describe('what the tools return: named fields only (A1)', () => {
     await s.close();
   });
 
+  it('tells the agent when there are more contacts than it was given', async () => {
+    const { s, core } = setup();
+    core.contactsPage = 1;
+    const cut = dataOf(await s.call('list_contacts')) as { contacts: unknown[]; more?: boolean };
+    expect([cut.contacts.length, cut.more]).toEqual([1, true]);
+    expect(dataOf(await s.call('list_contacts', { query: 'jos' }))).not.toHaveProperty('more');
+    expect(TOOLS.find((t) => t.name === 'list_contacts')?.description).toContain('"more" true');
+    await s.close();
+  });
+
   it('marks what a contact keeps as written, tells the agent what it means, and lets nobody set it', async () => {
     const { s, core } = setup();
     core.moreContacts = [{ id: 'c3', name: 'Voicemail', phones: [{ value: '*123#', asWritten: true }, { value: '+34 655 555 555' }], emails: [] }];

@@ -45,7 +45,7 @@ export class OAuthError extends Error {
   }
 }
 
-// The sign-in service did not answer.
+// The sign-in service did not answer, or could not for the moment: asking again may work.
 export class Unreachable extends Error {}
 
 // It answered what this flow never takes: asking again would not change it.
@@ -59,6 +59,8 @@ export interface Computer {
   // The approval key's public half, where this computer approves changes itself.
   approvalKey?: Jwk;
   keyInHardware: boolean;
+  // Whether this computer can ask for the person (Touch ID, or the password).
+  presence: boolean;
 }
 
 export class OAuth {
@@ -72,12 +74,13 @@ export class OAuth {
   ) {}
 
   async start(signer: Signer, computer: Computer): Promise<Started> {
-    const a = await this.post(signer, ADDRESS.deviceAuthorization, {
+    const a = await this.post(signer, ADDRESS.device, {
       client_id: this.profile.clientId,
       scope: this.profile.scopes.join(' '),
       device_name: computer.name,
       device_platform: computer.platform,
       key_hardware: String(computer.keyInHardware),
+      device_presence: String(computer.presence),
       ...(computer.approvalKey === undefined ? {} : { approval_key: JSON.stringify(computer.approvalKey) }),
     });
     const started = {
@@ -109,7 +112,7 @@ export class OAuth {
       await this.clock.sleep(interval * 1000);
       if (this.clock.now() >= endsAt) throw new OAuthError('expired_token', 400);
       try {
-        return tokens(await this.post(signer, ADDRESS.deviceToken, { grant_type: DEVICE_GRANT, device_code: started.deviceCode, client_id: this.profile.clientId }));
+        return tokens(await this.post(signer, ADDRESS.token, { grant_type: DEVICE_GRANT, device_code: started.deviceCode, client_id: this.profile.clientId }));
       } catch (error) {
         if (error instanceof OAuthError && error.error === 'authorization_pending') continue;
         if (error instanceof Malformed) throw error;
@@ -123,10 +126,10 @@ export class OAuth {
   }
 
   async refresh(signer: Signer, refreshToken: string): Promise<Tokens> {
-    return tokens(await this.post(signer, ADDRESS.renewal, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: this.profile.clientId }));
+    return tokens(await this.post(signer, ADDRESS.token, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: this.profile.clientId }));
   }
 
-  // Ends the session at Unidy (RFC 7009), which ends the device and its tokens.
+  // Ends the whole sign-in at Unidy (RFC 7009): every token it was ever given stops working.
   async revoke(signer: Signer, refreshToken: string): Promise<void> {
     await this.post(signer, ADDRESS.revocation, { token: refreshToken, token_type_hint: 'refresh_token', client_id: this.profile.clientId });
   }
@@ -140,7 +143,8 @@ export class OAuth {
   private async post(signer: Signer, path: string, form: Record<string, string>): Promise<Record<string, any>> {
     const response = await this.send(signer, 'POST', path, { body: new URLSearchParams(form).toString(), contentType: 'application/x-www-form-urlencoded' });
     const answer = await json(response);
-    if (!response.ok) throw new OAuthError(typeof answer?.error === 'string' ? answer.error : 'server_error', response.status);
+    if (response.status >= 500) throw new Unreachable();
+    if (!response.ok) throw new OAuthError(typeof answer?.error === 'string' ? answer.error : 'invalid_request', response.status);
     if (answer === undefined) {
       if (path === ADDRESS.revocation) return {};
       throw new Unreachable();

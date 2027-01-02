@@ -19,6 +19,7 @@ export interface Options {
   clock?: { now: () => number; sleep: (ms: number) => Promise<void> };
   stateDir?: string;
   locale?: string;
+  computerName?: string;
 }
 
 export function capture(options: Options = {}): Captured {
@@ -46,7 +47,7 @@ export function capture(options: Options = {}): Captured {
             },
       now: options.clock?.now ?? Date.now,
       sleep: options.clock?.sleep ?? (() => Promise.resolve()),
-      hostname: () => 'ana-laptop',
+      hostname: () => options.computerName ?? 'ana-laptop',
       stdin: options.stdin ?? new PassThrough().end(),
       cwd: options.cwd ?? '/nonexistent/unidy-test-cwd',
       stateDir: options.stateDir ?? '/nonexistent/unidy-test-state',

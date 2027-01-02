@@ -157,7 +157,8 @@ export interface Core {
   // The person's own files of a document, for unidy only: an agent asks for a copy, as a change.
   documentFiles(id: string): Promise<{ id: string; name: string }[]>;
   documentFile(documentId: string, fileId: string): Promise<DocumentCopy>;
-  contacts(query: string | undefined): Promise<Contact[]>;
+  // more: there are others Unidy did not send; a query finds them.
+  contacts(query: string | undefined): Promise<{ contacts: Contact[]; more: boolean }>;
   contact(id: string): Promise<Contact | undefined>;
   cards(): Promise<Card[]>;
   shares(): Promise<Share[]>;

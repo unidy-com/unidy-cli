@@ -33,9 +33,10 @@ export function login(profile: Profile): (ctx: Context) => Promise<Result> {
       if (hello.platform !== 'darwin' && !key.hardware && !asksFirst) await agreeToSoftwareKey(ctx);
       const approvalKey = hello.approvals ? (await helper.approvalKey(approvalName(profile))).jwk : undefined;
       const started = await oauth.start(mine, {
-        name: plain(ctx.computerName, 64),
+        name: plain(ctx.computerName, 64).trim() || hello.platform,
         platform: hello.platform,
         keyInHardware: key.hardware,
+        presence: hello.presence,
         ...(approvalKey === undefined ? {} : { approvalKey }),
       });
       const code = userCode(started.userCode);
@@ -56,6 +57,8 @@ export function login(profile: Profile): (ctx: Context) => Promise<Result> {
       if (error instanceof Unreachable) throw new CommandError(text('login.unreachable'));
       if (error instanceof OAuthError && error.error === 'access_denied') throw new CommandError(text('login.denied'));
       if (error instanceof OAuthError && error.error === 'expired_token') throw new CommandError(text('login.expired'));
+      // While waiting, slow_down only asks for a slower pace: here it refused to start.
+      if (error instanceof OAuthError && error.error === 'slow_down') throw new CommandError(text('login.tooMany'));
       if (error instanceof OAuthError) throw new CommandError(text('login.refused', { error: plain(error.error, 40) }));
       throw error;
     }
@@ -70,13 +73,16 @@ export function login(profile: Profile): (ctx: Context) => Promise<Result> {
     };
     // Signing in again renews it: the earlier session is ended, and its key removed. No other
     // unidy renews or signs out meanwhile.
-    await exclusively(ctx.stateDir, profile, ctx.clock, async () => {
+    const earlierEnded = await exclusively(ctx.stateDir, profile, ctx.clock, async () => {
       const previous = await load(helper, profile);
       await save(helper, profile, kept);
-      if (previous !== undefined) {
-        await oauth.revoke(signer(helper, previous), previous.refreshToken).catch(() => undefined);
-        await helper.deleteKey(previous.key);
-      }
+      if (previous === undefined) return true;
+      const ended = await oauth.revoke(signer(helper, previous), previous.refreshToken).then(
+        () => true,
+        () => false,
+      );
+      await helper.deleteKey(previous.key);
+      return ended;
     });
 
     const who = await identity(ctx, profile).catch(() => undefined);
@@ -86,7 +92,7 @@ export function login(profile: Profile): (ctx: Context) => Promise<Result> {
         ? agents ? text('login.agentsDoneUnnamed') : text('login.doneUnnamed')
         : agents ? text('login.agentsDone', { name: who.name, unidyId: who.unidyId }) : text('login.done', { name: who.name, unidyId: who.unidyId });
     return {
-      lines: [done, agents ? text('login.agentsStay') : text('login.stays')],
+      lines: [done, agents ? text('login.agentsStay') : text('login.stays'), ...(earlierEnded ? [] : [text('login.earlierStays')])],
       data: { signed_in: true, unidy_id: who?.unidyId ?? null, name: who?.name ?? null, key: key.hardware ? 'hardware' : 'software' },
     };
   };

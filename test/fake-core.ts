@@ -82,16 +82,19 @@ export class FakeCore implements Core {
   private copy() {
     return { name: 'Lease 2026.pdf', mimeType: 'application/pdf', bytes: Buffer.from('%PDF-1.7 copy') };
   }
+  // The most contacts of one answer.
+  contactsPage = 1000;
   async contacts(query: string | undefined) {
     const all = [
       { id: 'c1', name: 'Joseph García', phones: [{ value: '+34 611 111 111', label: 'mobile' }], emails: [{ value: 'joseph@example.com' }], ...SECRETS },
       { id: 'c2', name: 'Marta Soler', phones: [], emails: [] },
       ...this.moreContacts,
     ];
-    return query === undefined ? all : all.filter((c) => c.name.toLowerCase().includes(query.toLowerCase()));
+    const found = query === undefined ? all : all.filter((c) => c.name.toLowerCase().includes(query.toLowerCase()));
+    return { contacts: found.slice(0, this.contactsPage), more: found.length > this.contactsPage };
   }
   async contact(id: string) {
-    return (await this.contacts(undefined)).find((c) => c.id === id);
+    return (await this.contacts(undefined)).contacts.find((c) => c.id === id);
   }
   async cards() {
     return [{ id: 'k1', name: 'Work', phones: [{ value: '+34 622 222 222' }], emails: [{ value: 'ana@work.example' }], links: [{ value: 'https://ana.example', label: 'Website' }], ...SECRETS }];

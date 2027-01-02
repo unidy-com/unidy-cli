@@ -121,8 +121,9 @@ export const TOOLS: readonly Tool[] = [
     name: 'list_contacts',
     title: 'List your contacts',
     description:
-      "The person's contacts with their phone numbers and emails, all of them or those a name, a number or an email finds." +
+      "The person's contacts with their phone numbers and emails, or those a name, a number or an email finds." +
       ' A value with "as_written" true is kept exactly as the person wrote it and is not a checked one: do not correct it, do not guess its country, and do not offer to send anything to it.' +
+      ' "more" true means these are not all of them: say so, and ask again with a query to find the others.' +
       DATA_NOTE,
     inputSchema: {
       type: 'object',
@@ -132,7 +133,10 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: true,
     destructive: false,
-    run: async (args, { core }) => data({ contacts: (await core.contacts(args.query as string | undefined)).map(contact) }),
+    run: async (args, { core }) => {
+      const { contacts, more } = await core.contacts(args.query as string | undefined);
+      return data({ contacts: contacts.map(contact), ...(more ? { more: true } : {}) });
+    },
   },
   {
     name: 'list_cards',

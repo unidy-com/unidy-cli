@@ -49,8 +49,10 @@ export class FakeApi {
         if (id === 'd3') return json(403, { error: 'pin_required' });
         return download(await this.core.documentFile(id as string, file as string));
       }
-      case 'GET /contacts':
-        return needs('contacts.read') ?? json(200, { contacts: (await this.core.contacts(r.query.get('query') ?? undefined)).map(contact) });
+      case 'GET /contacts': {
+        const { contacts, more } = await this.core.contacts(r.query.get('query') ?? undefined);
+        return needs('contacts.read') ?? json(200, { contacts: contacts.map(contact), ...(more ? { more: true } : {}) });
+      }
       case 'GET /contacts/:id': {
         const found = await this.core.contact(id as string);
         return needs('contacts.read') ?? (found === undefined ? json(404, { error: 'not_found' }) : json(200, contact(found)));

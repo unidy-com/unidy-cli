@@ -6,15 +6,16 @@ export interface Computer {
   keychain: boolean;
   hardwareKeys: boolean;
   approvals: boolean;
+  presence: boolean;
   elevated: boolean;
   serviceAccount: boolean;
   // The chip is there, and will not make the key: the key is made in software.
   chipRefuses?: boolean;
 }
 
-export const MAC: Computer = { platform: 'darwin', keychain: true, hardwareKeys: true, approvals: true, elevated: false, serviceAccount: false };
-export const LINUX: Computer = { platform: 'linux', keychain: true, hardwareKeys: false, approvals: false, elevated: false, serviceAccount: false };
-export const WINDOWS: Computer = { platform: 'win32', keychain: true, hardwareKeys: true, approvals: false, elevated: false, serviceAccount: false };
+export const MAC: Computer = { platform: 'darwin', keychain: true, hardwareKeys: true, approvals: true, presence: true, elevated: false, serviceAccount: false };
+export const LINUX: Computer = { platform: 'linux', keychain: true, hardwareKeys: false, approvals: false, presence: false, elevated: false, serviceAccount: false };
+export const WINDOWS: Computer = { platform: 'win32', keychain: true, hardwareKeys: true, approvals: false, presence: false, elevated: false, serviceAccount: false };
 
 // A computer's keychain and keys in memory, answering the helper's protocol with real P-256
 // signatures. It outlives each `open()`, as a keychain outlives each run of unidy.
@@ -44,7 +45,7 @@ export class MemoryComputer {
         if (name !== '' && prefix !== undefined && !name.startsWith(prefix)) throw new HelperError('bad_request');
         switch (op) {
           case 'hello':
-            return { protocol: 1, presence: false, ...this.computer, chipRefuses: undefined };
+            return { protocol: 1, ...this.computer, chipRefuses: undefined };
           case 'restrict':
             prefix = String(params.prefix);
             return {};

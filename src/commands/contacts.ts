@@ -13,12 +13,12 @@ function contactData(c: Contact) {
 }
 
 export async function contactsList(ctx: Context, input: Input): Promise<Result> {
-  const contacts = await (await coreOf(ctx)).contacts(input.positionals[0]);
+  const { contacts, more } = await (await coreOf(ctx)).contacts(input.positionals[0]);
   if (contacts.length === 0) return { lines: [input.positionals[0] === undefined ? text('contacts.none') : text('pick.none.contact', { typed: plain(input.positionals[0], 80) })], data: { contacts: [] } };
   const head = [text('label.name'), text('label.phones'), text('label.emails'), text('col.id')];
   return {
-    lines: table([head, ...contacts.map((c) => [plain(c.name, 80), inline(c.phones), inline(c.emails), plain(c.id, 64)])]),
-    data: { contacts: contacts.map(contactData) },
+    lines: [...table([head, ...contacts.map((c) => [plain(c.name, 80), inline(c.phones), inline(c.emails), plain(c.id, 64)])]), ...(more ? [text('contacts.more')] : [])],
+    data: { contacts: contacts.map(contactData), ...(more ? { more: true } : {}) },
   };
 }
 
@@ -52,7 +52,7 @@ export async function contactsUpdate(ctx: Context, input: Input): Promise<Result
   const fields = given(input);
   if (Object.keys(fields).length === 0) throw new UsageError(text('contacts.nothingToChange'));
   const core = await coreOf(ctx);
-  const contact = pick(await core.contacts(undefined), input.positionals[0] as string, (c) => c.name, 'contact');
+  const contact = pick((await core.contacts(undefined)).contacts, input.positionals[0] as string, (c) => c.name, 'contact');
   const done = await makeChange(ctx, input, core, { action: 'contact.update', contactId: contact.id, ...fields });
   if (done.action !== 'contact.update') throw new CommandError(text('api.failed'));
   return { lines: [text('contacts.updated', { name: plain(done.contact.name, 80) })], data: { contact: contactData(done.contact) } };

@@ -61,9 +61,10 @@ export class HttpCore implements Core {
     };
   }
 
-  async contacts(query: string | undefined): Promise<Contact[]> {
+  async contacts(query: string | undefined): Promise<{ contacts: Contact[]; more: boolean }> {
     const where = query === undefined ? '' : `?query=${encodeURIComponent(query)}`;
-    return list((await this.get(`/contacts${where}`)).contacts).map(contact);
+    const a = await this.get(`/contacts${where}`);
+    return { contacts: list(a.contacts).map(contact), more: a.more === true };
   }
 
   async contact(contactId: string): Promise<Contact | undefined> {

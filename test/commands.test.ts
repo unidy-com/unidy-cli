@@ -47,6 +47,9 @@ describe('reading (FUNCTIONAL §104.3)', () => {
       'Marta Soler                                                  c2',
     ]);
     expect((await w.unidy(['contacts', 'list', 'marta'])).out).toHaveLength(2);
+    w.core.contactsPage = 1;
+    expect((await w.unidy(['contacts', 'list'])).out.at(-1)).toBe('There are more. Add the start of a name, or a whole phone number or email, to find one.');
+    w.core.contactsPage = 1000;
     expect((await w.unidy(['contacts', 'list', 'nobody'])).out).toEqual(['None of your contacts is called nobody. See them with `unidy contacts list`.']);
     expect((await w.unidy(['card', 'list'])).out).toEqual(['Name  Id', 'Work  k1']);
     expect((await w.unidy(['card', 'show', 'work'])).out).toEqual(['Work', 'Phone numbers', '  +34 622 222 222', 'Emails', '  ana@work.example', 'Links', '  https://ana.example  Website']);
